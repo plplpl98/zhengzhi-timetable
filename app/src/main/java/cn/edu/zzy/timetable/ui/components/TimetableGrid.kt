@@ -85,6 +85,7 @@ fun TimetableGrid(
     modifier: Modifier = Modifier,
     classTimes: List<SectionTime> = ClassTimeDefaults.times,
     liveKey: String? = null,
+    onDayClick: ((Int) -> Unit)? = null,
 ) {
     val dark = isSystemInDarkTheme()
     val hasWeekendCourse = courses.any { it.day > 5 }
@@ -105,7 +106,11 @@ fun TimetableGrid(
                     day = day,
                     date = dates.getOrNull(day - 1),
                     isToday = today.dayOfWeek.value == day && today in dates,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).then(
+                        if (onDayClick == null) Modifier else Modifier.clickable(
+                            onClickLabel = "查看当天课程",
+                        ) { onDayClick(day) },
+                    ),
                 )
             }
         }
@@ -138,7 +143,7 @@ fun TimetableGrid(
                     )
                 }
             }
-            Spacer(Modifier.height(96.dp))
+            Spacer(Modifier.height(16.dp))
         }
     }
 }

@@ -41,7 +41,6 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -67,7 +66,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -81,7 +79,6 @@ import cn.edu.zzy.timetable.data.Course
 import cn.edu.zzy.timetable.data.LiveSchedule
 import cn.edu.zzy.timetable.data.SectionTime
 import cn.edu.zzy.timetable.data.TermCalendar
-import cn.edu.zzy.timetable.data.TermOption
 import cn.edu.zzy.timetable.ui.components.CourseEditorDialog
 import cn.edu.zzy.timetable.ui.components.TimetableGrid
 import cn.edu.zzy.timetable.ui.components.courseColors
@@ -107,8 +104,7 @@ fun TimetableScreen(
     var editingCourse by remember { mutableStateOf<Course?>(null) }
     var dayView by rememberSaveable { mutableStateOf(false) }
     var preferredDay by rememberSaveable { mutableIntStateOf(LocalDate.now().dayOfWeek.value) }
-    val showWeekend = state.showWeekend || weekCourses.any { it.day > 5 }
-    val selectedDay = if (!showWeekend && preferredDay > 5) 1 else preferredDay
+    val selectedDay = preferredDay
     val live = LiveSchedule.current(
         courses = timetable?.courses.orEmpty(),
         week = state.selectedWeek,
@@ -170,9 +166,13 @@ fun TimetableScreen(
                 ViewModeRow(
                     dayView = dayView,
                     selectedDay = selectedDay,
-                    showWeekend = showWeekend,
+                    today = LocalDate.now().dayOfWeek.value.takeIf { state.selectedWeek == state.currentWeek },
                     onToggle = { dayView = it },
                     onSelectDay = { preferredDay = it },
+                    onAddCourse = {
+                        editingCourse = null
+                        editorOpen = true
+                    },
                 )
                 if (weekCourses.isEmpty() && !dayView) {
                     val allEmpty = timetable.courses.isEmpty()
@@ -206,8 +206,14 @@ fun TimetableScreen(
                         beyondViewportPageCount = 1,
                     ) { page ->
                         val week = page + 1
+                        val courses = timetable.coursesOfWeek(week)
                         TimetableGrid(
-                            courses = timetable.coursesOfWeek(week),
+                            courses = courses,
+                            onDayClick = { day ->
+                                onSelectWeek(week)
+                                preferredDay = day
+                                dayView = true
+                            },
                             week = week,
                             startDate = timetable.startDate,
                             showWeekend = state.showWeekend,
@@ -221,19 +227,7 @@ fun TimetableScreen(
             }
         }
 
-        ExtendedFloatingActionButton(
-            onClick = {
-                editingCourse = null
-                editorOpen = true
-            },
-            icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-            text = { Text("添加课程", fontWeight = FontWeight.SemiBold) },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 18.dp),
-        )
+
     }
 
     if (editorOpen) {
@@ -273,9 +267,10 @@ fun TimetableScreen(
 private fun ViewModeRow(
     dayView: Boolean,
     selectedDay: Int,
-    showWeekend: Boolean,
+    today: Int?,
     onToggle: (Boolean) -> Unit,
     onSelectDay: (Int) -> Unit,
+    onAddCourse: () -> Unit,
 ) {
     Row(
         Modifier
@@ -286,13 +281,9 @@ private fun ViewModeRow(
     ) {
         FilterChip(selected = !dayView, onClick = { onToggle(false) }, label = { Text("周视图") })
         FilterChip(selected = dayView, onClick = { onToggle(true) }, label = { Text("日视图") })
-        if (!dayView) {
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "左右滑动切换周次",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            )
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = onAddCourse) {
+            Icon(Icons.Rounded.Add, contentDescription = "添加课程")
         }
     }
     if (dayView) {
@@ -303,11 +294,11 @@ private fun ViewModeRow(
                 .padding(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            for (day in 1..(if (showWeekend) 7 else 5)) {
+            for (day in 1..7) {
                 FilterChip(
                     selected = selectedDay == day,
                     onClick = { onSelectDay(day) },
-                    label = { Text("周${"一二三四五六日"[day - 1]}") },
+                    label = { Text(if (day == today) "今天" else dayText(day)) },
                 )
             }
         }
@@ -456,7 +447,7 @@ private fun DayAgenda(
                 }
             }
         }
-        Spacer(Modifier.height(96.dp))
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -517,161 +508,47 @@ private fun WeekCard(
     onCurrentWeek: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val termLabel = if (state.selectedYear > 0) {
-        TermOption(state.selectedYear, state.selectedTerm).label
-    } else {
-        "课表"
-    }
+    val isCurrentWeek = state.selectedWeek == state.currentWeek
+    val dateRange = TermCalendar.dateRange(state.timetable?.startDate, state.selectedWeek)
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        shape = RoundedCornerShape(24.dp),
-        color = Color.Transparent,
-        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer,
     ) {
-        Box(
-            Modifier
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            colors.primaryContainer,
-                            colors.primaryContainer.copy(alpha = 0.72f),
-                            colors.tertiaryContainer.copy(alpha = 0.36f),
-                        ),
-                    ),
-                )
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-        ) {
-            Column {
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onPreviousWeek, enabled = state.selectedWeek > 1) {
+                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "上一周")
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (isCurrentWeek) "本周 · 第 ${state.selectedWeek} 周" else "第 ${state.selectedWeek} 周",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(dateRange, style = MaterialTheme.typography.bodySmall)
+                }
+                IconButton(onClick = onNextWeek, enabled = state.selectedWeek < state.maxWeek) {
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = "下一周")
+                }
+            }
+            if (liveCourseName != null || !isCurrentWeek || weekCourseCount > 0) {
                 Row(
-                    Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = termLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onPrimaryContainer.copy(alpha = 0.75f),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = "第",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.onPrimaryContainer,
-                                modifier = Modifier.padding(bottom = 3.dp),
-                            )
-                            Text(
-                                text = "${state.selectedWeek}",
-                                fontSize = 36.sp,
-                                lineHeight = 40.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.onPrimaryContainer,
-                            )
-                            Text(
-                                text = "周",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.onPrimaryContainer,
-                                modifier = Modifier.padding(bottom = 3.dp),
-                            )
-                        }
-                        Text(
-                            text = TermCalendar.dateRange(state.timetable?.startDate, state.selectedWeek),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onPrimaryContainer.copy(alpha = 0.75f),
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = colors.surface.copy(alpha = 0.66f),
-                    ) {
-                        Row(Modifier.padding(2.dp)) {
-                            IconButton(
-                                onClick = onPreviousWeek,
-                                enabled = state.selectedWeek > 1,
-                                modifier = Modifier.size(40.dp),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.ChevronLeft,
-                                    contentDescription = "上一周",
-                                    tint = if (state.selectedWeek > 1) colors.onSurface
-                                    else colors.onSurface.copy(alpha = 0.28f),
-                                )
-                            }
-                            IconButton(
-                                onClick = onNextWeek,
-                                enabled = state.selectedWeek < state.maxWeek,
-                                modifier = Modifier.size(40.dp),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.ChevronRight,
-                                    contentDescription = "下一周",
-                                    tint = if (state.selectedWeek < state.maxWeek) colors.onSurface
-                                    else colors.onSurface.copy(alpha = 0.28f),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = CircleShape,
-                        color = colors.surface.copy(alpha = 0.62f),
-                    ) {
-                        Text(
-                            text = "$weekCourseCount 门课",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurface,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        )
-                    }
-                    if (liveCourseName != null) {
-                        Spacer(Modifier.width(6.dp))
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.primary,
-                        ) {
-                            Text(
-                                text = "上课中 · $liveCourseName",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-                    if (state.selectedWeek != state.currentWeek) {
-                        Spacer(Modifier.width(4.dp))
-                        TextButton(onClick = onCurrentWeek) {
-                            Text(
-                                text = "回到本周",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.primary,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
                     Text(
-                        text = "第 ${state.selectedWeek} / ${state.maxWeek} 周",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onPrimaryContainer.copy(alpha = 0.7f),
+                        liveCourseName?.let { "上课中 · $it" } ?: "$weekCourseCount 节安排",
+                        modifier = Modifier.weight(1f).padding(vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (!isCurrentWeek) {
+                        TextButton(onClick = onCurrentWeek) { Text("回到本周") }
+                    }
                 }
-                Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    progress = { state.selectedWeek.toFloat() / state.maxWeek.coerceAtLeast(1) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(CircleShape),
-                    color = colors.primary,
-                    trackColor = colors.primary.copy(alpha = 0.14f),
-                )
             }
         }
     }
