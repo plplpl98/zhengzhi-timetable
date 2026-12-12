@@ -1,0 +1,33 @@
+*.iml
+.gradle/
+.idea/
+.kotlin/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+.vscode/
+
+# 本机配置、签名及调试数据
+.scratch/
+local.properties
+keystore.properties
+signing.properties
+keystore/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+.env
+.env.*
+*.local.properties
+*.log
+*.har
+*.hprof
+
+# 构建及发布产物
+*.apk
+*.aab
+/release/
