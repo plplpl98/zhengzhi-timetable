@@ -9,8 +9,8 @@ fail() {
 }
 
 (( $# <= 2 )) || fail '用法：bash scripts/package_release.sh [版本号] [versionCode]'
-version=${1:-1.1.0}
-version_code=${2:-11}
+version=${1:-1.1.1}
+version_code=${2:-12}
 [[ $version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || fail '版本号必须为数字点分格式。'
 [[ $version_code =~ ^[1-9][0-9]*$ ]] || fail 'versionCode 必须为正整数。'
 

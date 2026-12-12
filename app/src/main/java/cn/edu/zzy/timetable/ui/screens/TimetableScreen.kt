@@ -60,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -105,7 +106,9 @@ fun TimetableScreen(
     var editorOpen by remember { mutableStateOf(false) }
     var editingCourse by remember { mutableStateOf<Course?>(null) }
     var dayView by rememberSaveable { mutableStateOf(false) }
-    var selectedDay by rememberSaveable { mutableIntStateOf(LocalDate.now().dayOfWeek.value) }
+    var preferredDay by rememberSaveable { mutableIntStateOf(LocalDate.now().dayOfWeek.value) }
+    val showWeekend = state.showWeekend || weekCourses.any { it.day > 5 }
+    val selectedDay = if (!showWeekend && preferredDay > 5) 1 else preferredDay
     val live = LiveSchedule.current(
         courses = timetable?.courses.orEmpty(),
         week = state.selectedWeek,
@@ -117,13 +120,15 @@ fun TimetableScreen(
         initialPage = (state.selectedWeek - 1).coerceAtLeast(0),
         pageCount = { state.maxWeek },
     )
-    LaunchedEffect(state.selectedWeek, state.maxWeek) {
-        val target = (state.selectedWeek - 1).coerceIn(0, (state.maxWeek - 1).coerceAtLeast(0))
-        if (pagerState.currentPage != target) pagerState.animateScrollToPage(target)
-    }
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }.collect { page ->
-            onSelectWeek(page + 1)
+    val latestOnSelectWeek by rememberUpdatedState(onSelectWeek)
+    LaunchedEffect(state.selectedWeek, state.maxWeek, dayView, timetable != null) {
+        if (dayView || timetable == null || state.maxWeek < 1) return@LaunchedEffect
+        val target = (state.selectedWeek - 1).coerceIn(0, state.maxWeek - 1)
+        if (pagerState.settledPage != target || pagerState.isScrollInProgress) {
+            pagerState.scrollToPage(target)
+        }
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            if (page != target) latestOnSelectWeek(page + 1)
         }
     }
 
@@ -165,9 +170,9 @@ fun TimetableScreen(
                 ViewModeRow(
                     dayView = dayView,
                     selectedDay = selectedDay,
-                    showWeekend = state.showWeekend,
+                    showWeekend = showWeekend,
                     onToggle = { dayView = it },
-                    onSelectDay = { selectedDay = it },
+                    onSelectDay = { preferredDay = it },
                 )
                 if (weekCourses.isEmpty() && !dayView) {
                     val allEmpty = timetable.courses.isEmpty()
@@ -182,8 +187,7 @@ fun TimetableScreen(
                 }
                 if (dayView) {
                     DayAgenda(
-                        courses = timetable.coursesOfWeek(state.selectedWeek)
-                            .filter { it.day == selectedDay },
+                        courses = weekCourses.filter { it.day == selectedDay },
                         day = selectedDay,
                         classTimes = state.classTimes,
                         liveKey = live?.course?.key,
@@ -282,29 +286,30 @@ private fun ViewModeRow(
     ) {
         FilterChip(selected = !dayView, onClick = { onToggle(false) }, label = { Text("周视图") })
         FilterChip(selected = dayView, onClick = { onToggle(true) }, label = { Text("日视图") })
-        if (dayView) {
-            Row(
-                Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val lastDay = if (showWeekend) 7 else 5
-                for (day in 1..lastDay) {
-                    FilterChip(
-                        selected = selectedDay == day,
-                        onClick = { onSelectDay(day) },
-                        label = { Text("周${"一二三四五六日"[day - 1]}") },
-                    )
-                }
-            }
-        } else {
+        if (!dayView) {
             Spacer(Modifier.weight(1f))
             Text(
                 text = "左右滑动切换周次",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             )
+        }
+    }
+    if (dayView) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (day in 1..(if (showWeekend) 7 else 5)) {
+                FilterChip(
+                    selected = selectedDay == day,
+                    onClick = { onSelectDay(day) },
+                    label = { Text("周${"一二三四五六日"[day - 1]}") },
+                )
+            }
         }
     }
 }

@@ -833,11 +833,21 @@ private fun WeeksDialog(
         title = { Text("学期总周数") },
         text = {
             Column(Modifier.fillMaxWidth()) {
-                Text(
-                    text = "共 ${value.toInt()} 周",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { value -= 1f }, enabled = value > 1f) {
+                        Text("−1 周")
+                    }
+                    Text(
+                        text = "${value.toInt()} 周",
+                        modifier = Modifier.weight(1f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    OutlinedButton(onClick = { value += 1f }, enabled = value < 30f) {
+                        Text("+1 周")
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
                 Slider(
                     value = value,

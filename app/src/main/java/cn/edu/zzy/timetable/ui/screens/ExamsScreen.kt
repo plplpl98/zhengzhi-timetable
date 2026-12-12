@@ -49,10 +49,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.edu.zzy.timetable.MainUiState
 import cn.edu.zzy.timetable.data.Exam
-import cn.edu.zzy.timetable.data.TermCalendar
+import cn.edu.zzy.timetable.data.LiveSchedule
 import cn.edu.zzy.timetable.data.TermOption
 import cn.edu.zzy.timetable.ui.components.ExamEditorDialog
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
 @Composable
@@ -64,12 +65,26 @@ fun ExamsScreen(
     var editorOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Exam?>(null) }
     var pendingDelete by remember { mutableStateOf<Exam?>(null) }
-    val exams = state.exams.sortedBy { it.sortKey }
+    val today = LocalDate.now()
+    val examGroups = remember(state.exams, today) {
+        val (dated, undated) = state.exams
+            .map { exam -> exam to runCatching { LocalDate.parse(exam.date.trim()) }.getOrNull() }
+            .sortedWith(
+                compareBy(
+                    { it.second },
+                    { LiveSchedule.parse(it.first.startTime.trim()) ?: LocalTime.MAX },
+                    { it.first.name },
+                ),
+            )
+            .partition { (_, date) -> date != null }
+        val (upcoming, past) = dated.partition { (_, date) -> date?.isBefore(today) == false }
+        listOf("即将考试" to upcoming, "日期待定" to undated, "已结束" to past.asReversed())
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            ExamHeader(state, exams.size)
-            if (exams.isEmpty()) {
+            ExamHeader(state, state.exams.size)
+            if (state.exams.isEmpty()) {
                 EmptyExams(
                     onAdd = {
                         editing = null
@@ -88,21 +103,35 @@ fun ExamsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(exams, key = { it.id }) { exam ->
-                        ExamCard(
-                            exam = exam,
-                            onClick = {
-                                editing = exam
-                                editorOpen = true
-                            },
-                            onDelete = { pendingDelete = exam },
-                        )
+                    examGroups.forEach { (label, entries) ->
+                        if (entries.isNotEmpty()) {
+                            item(key = "section:$label") {
+                                Text(
+                                    text = "$label · ${entries.size}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                                )
+                            }
+                            items(entries, key = { (exam, _) -> "exam:${exam.id}" }) { (exam, date) ->
+                                ExamCard(
+                                    exam = exam,
+                                    date = date,
+                                    today = today,
+                                    onClick = {
+                                        editing = exam
+                                        editorOpen = true
+                                    },
+                                    onDelete = { pendingDelete = exam },
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        ExtendedFloatingActionButton(
+        if (state.exams.isNotEmpty()) ExtendedFloatingActionButton(
             onClick = {
                 editing = null
                 editorOpen = true
@@ -266,9 +295,14 @@ private fun EmptyExams(onAdd: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ExamCard(exam: Exam, onClick: () -> Unit, onDelete: () -> Unit) {
-    val date = runCatching { LocalDate.parse(exam.date) }.getOrNull()
-    val days = date?.let { ChronoUnit.DAYS.between(LocalDate.now(), it) }
+private fun ExamCard(
+    exam: Exam,
+    date: LocalDate?,
+    today: LocalDate,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val days = date?.let { ChronoUnit.DAYS.between(today, it) }
     val countdown = when {
         days == null -> ""
         days == 0L -> "今天"
@@ -327,29 +361,19 @@ private fun ExamCard(exam: Exam, onClick: () -> Unit, onDelete: () -> Unit) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = exam.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (exam.seat.isNotBlank()) {
                     Text(
-                        text = exam.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        text = "座位 ${exam.seat}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
                     )
-                    if (exam.seat.isNotBlank()) {
-                        Spacer(Modifier.width(6.dp))
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.secondaryContainer,
-                        ) {
-                            Text(
-                                text = "座位 ${exam.seat}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
                 }
                 val timeText = listOf(exam.startTime, exam.endTime)
                     .filter { it.isNotBlank() }

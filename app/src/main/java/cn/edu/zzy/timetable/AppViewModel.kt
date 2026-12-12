@@ -889,6 +889,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val hex = tagId.joinToString("") { "%02X".format(it.toInt() and 0xFF) }
         val code = nfcCodeFrom(uri) ?: hex
         val life = _state.value.ilife
+        if (life.nfcDevice?.running == true || life.deviceBusyId.isNotBlank()) return
         _state.value = _state.value.copy(
             ilife = life.copy(
                 nfcTagId = code,
@@ -932,6 +933,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val life = _state.value.ilife
+        if (life.nfcDevice?.running == true || life.deviceBusyId.isNotBlank()) return
         val known = life.devices.firstOrNull { it.id.equals(code, ignoreCase = true) }
         val prefilled = known?.let {
             IlifeTagDevice(id = it.id, name = it.name, kind = "设备", running = it.running)
@@ -1019,6 +1021,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearNfc() {
         val life = _state.value.ilife
+        if (life.nfcDevice?.running == true || life.deviceBusyId.isNotBlank()) return
         if (life.nfcTagId.isNotBlank() || life.nfcNote != null || life.nfcDevice != null) {
             _state.value = _state.value.copy(
                 ilife = life.copy(nfcTagId = "", nfcNote = null, nfcDevice = null, nfcBusy = false),

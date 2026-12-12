@@ -97,11 +97,7 @@ fun TimetableGrid(
     val dates = TermCalendar.weekDates(startDate, week)
     val lineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
 
-    Column(
-        modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
-    ) {
+    Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth()) {
             Spacer(Modifier.width(timeColumnWidth))
             days.forEach { day ->
@@ -116,32 +112,34 @@ fun TimetableGrid(
 
         Spacer(Modifier.height(6.dp))
 
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(cellHeight * maxSection),
-        ) {
-            SectionRail(
-                sections = maxSection,
-                cellHeight = cellHeight,
-                classTimes = classTimes,
-                modifier = Modifier.width(timeColumnWidth).fillMaxHeight(),
-            )
-            days.forEach { day ->
-                DayColumn(
-                    courses = courses.filter { it.day == day },
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(cellHeight * maxSection),
+            ) {
+                SectionRail(
+                    sections = maxSection,
                     cellHeight = cellHeight,
-                    maxSection = maxSection,
-                    isToday = today.dayOfWeek.value == day && today in dates,
-                    dark = dark,
-                    lineColor = lineColor,
-                    liveKey = liveKey,
-                    onCourseClick = onCourseClick,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    classTimes = classTimes,
+                    modifier = Modifier.width(timeColumnWidth).fillMaxHeight(),
                 )
+                days.forEach { day ->
+                    DayColumn(
+                        courses = courses.filter { it.day == day },
+                        cellHeight = cellHeight,
+                        maxSection = maxSection,
+                        isToday = today.dayOfWeek.value == day && today in dates,
+                        dark = dark,
+                        lineColor = lineColor,
+                        liveKey = liveKey,
+                        onCourseClick = onCourseClick,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
             }
+            Spacer(Modifier.height(96.dp))
         }
-        Spacer(Modifier.height(96.dp))
     }
 }
 

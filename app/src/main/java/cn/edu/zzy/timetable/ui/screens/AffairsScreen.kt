@@ -667,8 +667,6 @@ fun LeaveFormDialog(
                                         isError = issue?.fieldName == field.name ||
                                             (showErrors && field.required &&
                                                 values[field.name].isNullOrBlank()),
-                                        presets = LeaveFormRules.fieldPresets(field, values),
-                                        onPreset = { setTime(field, it) },
                                         onClick = {
                                             focusManager.clearFocus()
                                             pickerStateHolder.removeState(field.name)
@@ -693,19 +691,6 @@ fun LeaveFormDialog(
                                     DurationSummary(
                                         start = values["kssj"],
                                         end = values["jssj"],
-                                        enabled = !submitting,
-                                        onQuickDays = { days ->
-                                            val base = LeaveFormRules.parseDateTime(values["kssj"])
-                                                ?: LeaveFormRules.defaultStartMillis()
-                                            values = values +
-                                                ("kssj" to LeaveFormRules.formatDateTime(base)) +
-                                                (
-                                                    "jssj" to LeaveFormRules.formatDateTime(
-                                                        LeaveFormRules.plusLocalDays(base, days),
-                                                    )
-                                                    )
-                                            issue = null
-                                        },
                                     )
                                 }
                                 val current = issue
@@ -757,13 +742,6 @@ fun LeaveFormDialog(
                             .padding(horizontal = 20.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        OutlinedButton(
-                            onClick = { requestClose() },
-                            enabled = !submitting,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("取消")
-                        }
                         Button(
                             onClick = {
                                 showErrors = true
@@ -804,6 +782,7 @@ fun LeaveFormDialog(
                         initialMillis = LeaveFormRules.pickerInitial(pickerField, values, range),
                         minMillis = range.first,
                         maxMillis = range.last,
+                        quickFill = LeaveFormRules.fieldPresets(pickerField, values),
                         onBack = { pickerTarget = null },
                         onPicked = { millis ->
                             setTime(pickerField, millis)
@@ -1129,8 +1108,6 @@ private fun DateTimeField(
     value: String,
     enabled: Boolean,
     isError: Boolean,
-    presets: List<LeaveFormRules.TimePreset>,
-    onPreset: (Long) -> Unit,
     onClick: () -> Unit,
 ) {
     val kind = field.kind
@@ -1179,19 +1156,7 @@ private fun DateTimeField(
                         MaterialTheme.colorScheme.onSurface
                     },
                 )
-                Text(
-                    text = when (kind) {
-                        FieldKind.DATE -> "年 / 月 / 日"
-                        FieldKind.TIME -> "24 小时制"
-                        else -> "日期 · 24 小时制"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isError) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
+
             }
             Text(
                 text = "选择",
@@ -1199,7 +1164,7 @@ private fun DateTimeField(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        if (presets.isNotEmpty()) TimePresetChips(presets, enabled, onPreset)
+
     }
 }
 
@@ -1207,9 +1172,8 @@ private fun DateTimeField(
 private fun DurationSummary(
     start: String?,
     end: String?,
-    enabled: Boolean,
-    onQuickDays: (Int) -> Unit,
 ) {
+    if (start.isNullOrBlank() || end.isNullOrBlank()) return
     val minutes = LeaveFormRules.durationMinutes(start, end)
     val valid = minutes != null && minutes > 0
     val tooLong = valid && minutes / 1440 > LeaveFormRules.END_MAX_DAYS
@@ -1284,28 +1248,7 @@ private fun DurationSummary(
                 )
             }
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "快捷时长",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            listOf(1, 2, 3, 7).forEach { days ->
-                SuggestionChip(
-                    onClick = { onQuickDays(days) },
-                    enabled = enabled,
-                    label = {
-                        Text(days.toString() + " 天", style = MaterialTheme.typography.labelMedium)
-                    },
-                )
-            }
-        }
+
     }
 }
 
@@ -1399,6 +1342,7 @@ private fun DateTimePickerPanel(
     initialMillis: Long,
     minMillis: Long,
     maxMillis: Long,
+    quickFill: List<LeaveFormRules.TimePreset>,
     onBack: () -> Unit,
     onPicked: (Long) -> Unit,
 ) {
@@ -1517,9 +1461,15 @@ private fun DateTimePickerPanel(
                         modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        if (choosingDate && twoSteps && quickFill.isNotEmpty()) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                Text("快捷填写日期和时间", style = MaterialTheme.typography.labelMedium)
+                                TimePresetChips(quickFill, onPreset = onPicked)
+                            }
+                        }
                         if (presets.isNotEmpty()) {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                Text("快捷选择", style = MaterialTheme.typography.labelMedium)
+                                Text(if (choosingDate) "快捷选日期" else "快捷选时间", style = MaterialTheme.typography.labelMedium)
                                 TimePresetChips(presets) { millis ->
                                     val local = java.time.Instant.ofEpochMilli(millis).atZone(zone)
                                     if (choosingDate) {

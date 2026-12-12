@@ -4,7 +4,8 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,10 +15,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +40,6 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Wallet
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -63,6 +64,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -162,10 +168,13 @@ private fun LifeLogin(
     var graphic by rememberSaveable { mutableStateOf("") }
     var sms by rememberSaveable { mutableStateOf("") }
     val colors = MaterialTheme.colorScheme
+    val formBusy = life.smsBusy || life.loginBusy
+    val validPhone = phone.length == 11 && phone.startsWith('1') && phone.all { it in '0'..'9' }
 
     Column(
         Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp, vertical = 14.dp),
     ) {
@@ -227,7 +236,7 @@ private fun LifeLogin(
             note = life.nfcNote,
             device = life.nfcDevice,
             busy = life.nfcBusy,
-            onToggle = {},
+            onToggle = null,
             onClear = onClearNfc,
             onScan = onScan,
         )
@@ -260,12 +269,16 @@ private fun LifeLogin(
             )
             Spacer(Modifier.width(10.dp))
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                onClick = {
+                    graphic = ""
+                    onRefreshCaptcha()
+                },
+                enabled = !formBusy,
+                shape = MaterialTheme.shapes.medium,
                 color = colors.surfaceContainerHigh,
                 modifier = Modifier
                     .width(112.dp)
-                    .height(56.dp)
-                    .clickable(onClick = onRefreshCaptcha),
+                    .height(56.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     val image = life.captcha
@@ -306,8 +319,8 @@ private fun LifeLogin(
             Spacer(Modifier.width(10.dp))
             OutlinedButton(
                 onClick = { onSendSms(phone, graphic) },
-                enabled = !life.smsBusy,
-                modifier = Modifier.height(56.dp),
+                enabled = !formBusy && validPhone && graphic.isNotBlank(),
+                modifier = Modifier.heightIn(min = 56.dp),
             ) {
                 if (life.smsBusy) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -323,6 +336,7 @@ private fun LifeLogin(
                 text = life.error,
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
 
@@ -330,10 +344,10 @@ private fun LifeLogin(
 
         Button(
             onClick = { onLogin(phone, sms) },
-            enabled = !life.loginBusy,
+            enabled = !formBusy && validPhone && sms.length >= 4,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp),
+                .heightIn(min = 50.dp),
         ) {
             if (life.loginBusy) {
                 CircularProgressIndicator(
@@ -409,6 +423,10 @@ private fun LifeContent(
             )
         }
 
+        if (life.error != null) {
+            item { HintCard(life.error, isError = true) }
+        }
+
         item {
             WalletCard(life.wallet)
         }
@@ -458,7 +476,7 @@ private fun LifeContent(
             SectionTitle(
                 icon = { Icon(Icons.Rounded.CardGiftcard, contentDescription = null, modifier = Modifier.size(17.dp)) },
                 title = "最近账单",
-                trailing = "",
+                trailing = if (life.bills.size > 10) "最近 10 笔" else "",
             )
         }
 
@@ -467,12 +485,6 @@ private fun LifeContent(
         } else {
             items(life.bills.take(10), key = { it.id }) { bill ->
                 BillRow(bill)
-            }
-        }
-
-        if (life.error != null) {
-            item {
-                HintCard(life.error, isError = true)
             }
         }
 
@@ -749,54 +761,60 @@ private fun RechargeCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
                 )
-                products.forEach { product ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !busy) { onSelectProduct(product.id) }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = (selected?.id ?: "") == product.id,
-                            enabled = !busy,
-                            onClick = { onSelectProduct(product.id) },
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = product.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            val descText = product.desc.trim()
-                            val normalizedName = product.name.trim()
-                                .replace(" ", "")
-                                .replace("充值", "")
-                                .replace("元", "")
-                            val normalizedDesc = descText
-                                .replace(" ", "")
-                                .replace("充值", "")
-                                .replace("元", "")
-                            if (descText.isNotBlank() && normalizedDesc != normalizedName) {
-                                Text(
-                                    text = descText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onSurfaceVariant,
+                Column(Modifier.selectableGroup()) {
+                    products.forEach { product ->
+                        val isSelected = selected?.id == product.id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .selectable(
+                                    selected = isSelected,
+                                    enabled = !busy,
+                                    role = Role.RadioButton,
+                                    onClick = { onSelectProduct(product.id) },
                                 )
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = isSelected, enabled = !busy, onClick = null)
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = product.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                val descText = product.desc.trim()
+                                val normalizedName = product.name.trim()
+                                    .replace(" ", "")
+                                    .replace("充值", "")
+                                    .replace("元", "")
+                                val normalizedDesc = descText
+                                    .replace(" ", "")
+                                    .replace("充值", "")
+                                    .replace("元", "")
+                                if (descText.isNotBlank() && normalizedDesc != normalizedName) {
+                                    Text(
+                                        text = descText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
                             }
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "¥ %.2f".format(product.price),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.primary,
-                            )
-                            if (product.hasDiscount && product.originalPrice != null) {
+                            Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = "原价 ¥ %.2f".format(product.originalPrice),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onSurfaceVariant,
+                                    text = "¥ %.2f".format(product.price),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.primary,
                                 )
+                                if (product.hasDiscount && product.originalPrice != null) {
+                                    Text(
+                                        text = "原价 ¥ %.2f".format(product.originalPrice),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
@@ -849,16 +867,19 @@ private fun RechargeCard(
                     }
                 }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        onClick = onVerifyOrder,
-                        enabled = !busy,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("查询支付结果")
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedButton(onClick = onOpenOfficial) {
+                Button(
+                    onClick = onVerifyOrder,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (busy) "正在处理…" else "查询支付结果")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = onOpenOfficial, modifier = Modifier.weight(1f)) {
                         Icon(
                             Icons.AutoMirrored.Rounded.OpenInNew,
                             contentDescription = null,
@@ -867,8 +888,7 @@ private fun RechargeCard(
                         Spacer(Modifier.width(5.dp))
                         Text("官方 App")
                     }
-                    Spacer(Modifier.width(4.dp))
-                    TextButton(onClick = onCancelOrder, enabled = !busy) { Text("取消") }
+                    TextButton(onClick = onCancelOrder, enabled = !busy) { Text("取消订单") }
                 }
             }
 
@@ -898,7 +918,7 @@ private fun NfcCard(
     note: String?,
     device: IlifeTagDevice?,
     busy: Boolean,
-    onToggle: () -> Unit,
+    onToggle: (() -> Unit)?,
     onClear: () -> Unit,
     onScan: (() -> Unit)? = null,
 ) {
@@ -949,20 +969,23 @@ private fun NfcCard(
                         color = colors.onSurfaceVariant,
                     )
                 }
-                if (tagId.isNotBlank()) {
-                    TextButton(onClick = onClear) { Text("清除") }
+                if ((tagId.isNotBlank() || device != null) && device?.running != true) {
+                    TextButton(onClick = onClear, enabled = !busy) { Text("取消") }
                 }
             }
-            if (device != null || onScan != null) {
+            val canToggle = device != null && onToggle != null
+            val canScan = onScan != null && device?.running != true
+            if (canToggle || canScan) {
                 Spacer(Modifier.height(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (onScan != null) {
+                    if (canScan && onScan != null) {
                         OutlinedButton(
                             onClick = onScan,
-                            modifier = if (device != null) Modifier.weight(1f) else Modifier.fillMaxWidth(),
+                            enabled = !busy,
+                            modifier = if (canToggle) Modifier.weight(1f) else Modifier.fillMaxWidth(),
                         ) {
                             Icon(
                                 Icons.Rounded.QrCodeScanner,
@@ -973,7 +996,7 @@ private fun NfcCard(
                             Text(if (device != null || tagId.isNotBlank()) "重新扫码" else "扫描设备二维码")
                         }
                     }
-                    if (device != null) {
+                    if (device != null && onToggle != null) {
                         if (busy) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
@@ -1007,7 +1030,8 @@ private fun SectionTitle(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .semantics { heading() },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icon()
@@ -1130,9 +1154,11 @@ private fun HintCard(text: String, isError: Boolean = false) {
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = if (isError) colors.onErrorContainer else colors.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            modifier = Modifier
+                .padding(horizontal = 14.dp, vertical = 11.dp)
+                .then(if (isError) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
         )
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -88,17 +89,24 @@ fun LoginScreen(
     val focusManager = LocalFocusManager.current
     val colorScheme = MaterialTheme.colorScheme
 
-    fun submit() {
-        focusManager.clearFocus()
-        onLogin(baseUrl, username, password, captcha.takeIf { it.isNotBlank() })
+    androidx.compose.runtime.LaunchedEffect(state.captchaImage) {
+        captcha = ""
     }
-
     val captchaBitmap = remember(state.captchaImage) {
         state.captchaImage?.let { bytes ->
             runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
         }
     }
     val showCaptcha = state.captchaImage != null || state.loginError?.contains("验证码") == true
+    val canSubmit = !state.loginBusy && baseUrl.isNotBlank() && username.isNotBlank() &&
+        password.isNotEmpty() && (!showCaptcha || captcha.isNotBlank())
+
+    fun submit() {
+        if (!canSubmit) return
+        focusManager.clearFocus()
+        showPassword = false
+        onLogin(baseUrl.trim(), username, password, captcha.takeIf { it.isNotBlank() })
+    }
 
     Box(
         Modifier
@@ -240,7 +248,7 @@ fun LoginScreen(
                             shape = RoundedCornerShape(14.dp),
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done,
+                                imeAction = if (showCaptcha) ImeAction.Next else ImeAction.Done,
                             ),
                             keyboardActions = KeyboardActions(onDone = { submit() }),
                             enabled = !state.loginBusy,
@@ -257,6 +265,8 @@ fun LoginScreen(
                                     onValueChange = { captcha = it.filter { ch -> ch.isLetterOrDigit() }.take(8) },
                                     modifier = Modifier.weight(1f),
                                     label = { Text("验证码") },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { submit() }),
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
                                     enabled = !state.loginBusy,
@@ -267,7 +277,10 @@ fun LoginScreen(
                                         .height(56.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(colorScheme.surfaceContainerHigh)
-                                        .clickable { onRefreshCaptcha() },
+                                        .clickable(enabled = !state.loginBusy, onClickLabel = "刷新验证码") {
+                                            captcha = ""
+                                            onRefreshCaptcha()
+                                        },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (captchaBitmap != null) {
@@ -343,9 +356,9 @@ fun LoginScreen(
                         Spacer(Modifier.height(2.dp))
                         Button(
                             onClick = { submit() },
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             shape = RoundedCornerShape(14.dp),
-                            enabled = !state.loginBusy,
+                            enabled = canSubmit,
                         ) {
                             if (state.loginBusy) {
                                 CircularProgressIndicator(

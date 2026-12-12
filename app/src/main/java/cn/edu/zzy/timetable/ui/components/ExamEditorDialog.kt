@@ -41,10 +41,16 @@ fun ExamEditorDialog(
     var note by remember(initial) { mutableStateOf(initial?.note.orEmpty()) }
     var showErrors by remember { mutableStateOf(false) }
 
-    val dateOk = date.isBlank() || runCatching { LocalDate.parse(date) }.isSuccess
-    val startOk = startTime.isBlank() || LiveSchedule.parse(startTime) != null
-    val endOk = endTime.isBlank() || LiveSchedule.parse(endTime) != null
-    val valid = name.isNotBlank() && dateOk && startOk && endOk
+    val parsedStart = LiveSchedule.parse(startTime.trim())
+    val parsedEnd = LiveSchedule.parse(endTime.trim())
+    val dateOk = date.isBlank() || runCatching { LocalDate.parse(date.trim()) }.isSuccess
+    val startOk = startTime.isBlank() || parsedStart != null
+    val endError = when {
+        endTime.isNotBlank() && parsedEnd == null -> "请输入有效时间，如 11:00"
+        parsedStart != null && parsedEnd != null && parsedEnd <= parsedStart -> "结束时间必须晚于开始时间"
+        else -> null
+    }
+    val valid = name.isNotBlank() && dateOk && startOk && endError == null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -70,6 +76,9 @@ fun ExamEditorDialog(
                     placeholder = { Text("如 高等数学") },
                     singleLine = true,
                     isError = showErrors && name.isBlank(),
+                    supportingText = if (showErrors && name.isBlank()) {
+                        { Text("请输入考试科目") }
+                    } else null,
                     shape = RoundedCornerShape(13.dp),
                 )
                 Spacer(Modifier.height(10.dp))
@@ -99,6 +108,9 @@ fun ExamEditorDialog(
                         placeholder = { Text("09:00") },
                         singleLine = true,
                         isError = showErrors && !startOk,
+                        supportingText = if (showErrors && !startOk) {
+                            { Text("请输入有效时间，如 09:00") }
+                        } else null,
                         shape = RoundedCornerShape(13.dp),
                     )
                     OutlinedTextField(
@@ -108,7 +120,10 @@ fun ExamEditorDialog(
                         label = { Text("结束") },
                         placeholder = { Text("11:00") },
                         singleLine = true,
-                        isError = showErrors && !endOk,
+                        isError = showErrors && endError != null,
+                        supportingText = if (showErrors && endError != null) {
+                            { Text(endError) }
+                        } else null,
                         shape = RoundedCornerShape(13.dp),
                     )
                 }
@@ -161,15 +176,15 @@ fun ExamEditorDialog(
                             id = initial?.id.orEmpty().ifBlank { java.util.UUID.randomUUID().toString() },
                             name = name.trim(),
                             date = date.trim(),
-                            startTime = startTime.trim(),
-                            endTime = endTime.trim(),
+                            startTime = parsedStart?.toString().orEmpty(),
+                            endTime = parsedEnd?.toString().orEmpty(),
                             location = location.trim(),
                             seat = seat.trim(),
                             note = note.trim(),
+                            custom = initial?.custom ?: true,
                         ),
                     )
                 },
-                enabled = valid,
             ) { Text(if (initial == null) "添加" else "保存") }
         },
         dismissButton = {
