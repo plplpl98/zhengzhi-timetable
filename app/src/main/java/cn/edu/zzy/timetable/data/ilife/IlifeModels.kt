@@ -1,5 +1,7 @@
 package cn.edu.zzy.timetable.data.ilife
 
+import org.json.JSONObject
+
 /** 惠生活798 在本机保存的登录状态（token 加密存储）。 */
 data class IlifeStored(
     val token: String = "",
@@ -9,8 +11,41 @@ data class IlifeStored(
     /** 服务端下发的学校/企业编号，充值下单时可能需要。 */
     val ep: String = "",
     val lastSyncAt: Long = 0L,
+    val activeDevice: IlifeActiveDevice? = null,
+    val pendingRecharge: IlifePendingRecharge? = null,
 ) {
     val loggedIn: Boolean get() = token.isNotBlank()
+}
+
+/** A start acknowledged for this account; the device's current usage is not verified. */
+data class IlifeActiveDevice(val id: String, val name: String) {
+    fun afterCommand(deviceId: String, start: Boolean, acknowledged: Boolean): IlifeActiveDevice? =
+        if (acknowledged && !start && id == deviceId) null else this
+}
+
+// The verified login phone is always available at SMS login, unlike the optional UID.
+private fun ilifeAccountPhone(phone: String): String? = phone.trim()
+    .takeIf { it.length == 11 && it.first() == '1' && it.all { c -> c in '0'..'9' } }
+
+internal fun ilifeActiveDeviceKey(phone: String): String? =
+    ilifeAccountPhone(phone)?.let { "ilife_active_device_$it" }
+
+internal fun ilifePendingRechargeKey(phone: String): String? =
+    ilifeAccountPhone(phone)?.let { "ilife_pending_recharge_$it" }
+
+data class IlifePendingRecharge(val orderId: String, val amount: Double) {
+    init {
+        require(orderId.isNotBlank() && amount.isFinite() && amount > 0)
+    }
+
+    internal fun toJson(): String = JSONObject().put("orderId", orderId).put("amount", amount).toString()
+
+    internal companion object {
+        fun fromJson(value: String): IlifePendingRecharge? = runCatching {
+            val obj = JSONObject(value)
+            IlifePendingRecharge(obj.getString("orderId"), obj.getDouble("amount"))
+        }.getOrNull()
+    }
 }
 
 data class IlifeAccount(
@@ -109,6 +144,7 @@ data class IlifeUiState(
     val devices: List<IlifeDevice> = emptyList(),
     val bills: List<IlifeBill> = emptyList(),
     val deviceBusyId: String = "",
+    val activeDevice: IlifeActiveDevice? = null,
     /** 服务端下发的充值产品（固定面额）。 */
     val products: List<IlifeProduct> = emptyList(),
     /** 正在加载充值产品。 */

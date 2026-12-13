@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -80,9 +81,12 @@ import cn.edu.zzy.timetable.data.LiveSchedule
 import cn.edu.zzy.timetable.data.SectionTime
 import cn.edu.zzy.timetable.data.TermCalendar
 import cn.edu.zzy.timetable.ui.components.CourseEditorDialog
+import cn.edu.zzy.timetable.ui.components.CourseSlot
 import cn.edu.zzy.timetable.ui.components.TimetableGrid
 import cn.edu.zzy.timetable.ui.components.courseColors
 import java.time.LocalDate
+import java.time.LocalDateTime
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,28 +102,52 @@ fun TimetableScreen(
     onDeleteCourse: (Course) -> Unit = {},
 ) {
     val timetable = state.timetable
-    val weekCourses = timetable?.coursesOfWeek(state.selectedWeek).orEmpty()
+    val weekCourses = remember(timetable, state.selectedWeek) {
+        timetable?.coursesOfWeek(state.selectedWeek).orEmpty()
+    }
     var detailCourse by remember { mutableStateOf<Course?>(null) }
+    var overlappingCourses by remember { mutableStateOf<List<Course>>(emptyList()) }
     var editorOpen by remember { mutableStateOf(false) }
     var editingCourse by remember { mutableStateOf<Course?>(null) }
+    var editorSlot by remember { mutableStateOf<CourseSlot?>(null) }
+    val openAddCourse: (CourseSlot?) -> Unit = { slot ->
+        editingCourse = null
+        editorSlot = slot
+        editorOpen = true
+    }
     var dayView by rememberSaveable { mutableStateOf(false) }
     var preferredDay by rememberSaveable { mutableIntStateOf(LocalDate.now().dayOfWeek.value) }
     val selectedDay = preferredDay
-    val live = LiveSchedule.current(
-        courses = timetable?.courses.orEmpty(),
-        week = state.selectedWeek,
-        currentWeek = state.currentWeek,
-        times = state.classTimes,
-    )
+    val maxWeek = remember(timetable) { state.maxWeek }
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    val currentWeek = remember(timetable?.startDate, maxWeek, today) {
+        TermCalendar.currentWeek(timetable?.startDate, maxWeek, today)
+    }
+    var live by remember(timetable, maxWeek, state.classTimes) {
+        mutableStateOf(LiveSchedule.current(timetable?.courses.orEmpty(), currentWeek, currentWeek, state.classTimes))
+    }
+    LaunchedEffect(timetable, maxWeek, state.classTimes) {
+        if (timetable == null || timetable.courses.isEmpty()) return@LaunchedEffect
+        while (true) {
+            val now = LocalDateTime.now()
+            val date = now.toLocalDate()
+            if (today != date) today = date
+            val week = TermCalendar.currentWeek(timetable.startDate, maxWeek, date)
+            live = LiveSchedule.current(timetable.courses, week, week, state.classTimes, now)
+            delay((60 - now.second) * 1_000L - now.nano / 1_000_000)
+        }
+    }
+    val selectedLive = live?.takeIf { state.selectedWeek == currentWeek }
+    val defaultAddDay = if (dayView) selectedDay else 1
 
     val pagerState = rememberPagerState(
         initialPage = (state.selectedWeek - 1).coerceAtLeast(0),
-        pageCount = { state.maxWeek },
+        pageCount = { maxWeek },
     )
     val latestOnSelectWeek by rememberUpdatedState(onSelectWeek)
-    LaunchedEffect(state.selectedWeek, state.maxWeek, dayView, timetable != null) {
-        if (dayView || timetable == null || state.maxWeek < 1) return@LaunchedEffect
-        val target = (state.selectedWeek - 1).coerceIn(0, state.maxWeek - 1)
+    LaunchedEffect(state.selectedWeek, maxWeek, dayView, timetable != null) {
+        if (dayView || timetable == null) return@LaunchedEffect
+        val target = (state.selectedWeek - 1).coerceIn(0, maxWeek - 1)
         if (pagerState.settledPage != target || pagerState.isScrollInProgress) {
             pagerState.scrollToPage(target)
         }
@@ -131,9 +159,12 @@ fun TimetableScreen(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             WeekCard(
-                state = state,
+                selectedWeek = state.selectedWeek,
+                currentWeek = currentWeek,
+                maxWeek = maxWeek,
+                startDate = timetable?.startDate,
                 weekCourseCount = weekCourses.size,
-                liveCourseName = live?.course?.name,
+                liveCourseName = selectedLive?.course?.name,
                 onPreviousWeek = onPreviousWeek,
                 onNextWeek = onNextWeek,
                 onCurrentWeek = onCurrentWeek,
@@ -154,10 +185,7 @@ fun TimetableScreen(
             if (timetable == null) {
                 NoTimetable(
                     onRefresh = onRefresh,
-                    onAddCourse = {
-                        editingCourse = null
-                        editorOpen = true
-                    },
+                    onAddCourse = { openAddCourse(null) },
                     localMode = state.localMode,
                     syncing = state.syncing,
                     modifier = Modifier.weight(1f),
@@ -166,36 +194,27 @@ fun TimetableScreen(
                 ViewModeRow(
                     dayView = dayView,
                     selectedDay = selectedDay,
-                    today = LocalDate.now().dayOfWeek.value.takeIf { state.selectedWeek == state.currentWeek },
+                    today = today.dayOfWeek.value.takeIf { state.selectedWeek == currentWeek },
                     onToggle = { dayView = it },
                     onSelectDay = { preferredDay = it },
-                    onAddCourse = {
-                        editingCourse = null
-                        editorOpen = true
-                    },
+                    onAddCourse = { openAddCourse(null) },
                 )
                 if (weekCourses.isEmpty() && !dayView) {
                     val allEmpty = timetable.courses.isEmpty()
                     EmptyWeekBanner(
                         title = if (allEmpty) "这个学期还没有课程" else "本周没有课程",
                         subtitle = if (allEmpty) "手动添加课程，或登录教务同步课表" else "试试切换周次，或添加一节课程",
-                        onAddCourse = {
-                            editingCourse = null
-                            editorOpen = true
-                        },
+                        onAddCourse = { openAddCourse(null) },
                     )
                 }
                 if (dayView) {
                     DayAgenda(
-                        courses = weekCourses.filter { it.day == selectedDay },
+                        courses = remember(weekCourses, selectedDay) { weekCourses.filter { it.day == selectedDay } },
                         day = selectedDay,
                         classTimes = state.classTimes,
-                        liveKey = live?.course?.key,
+                        liveKey = selectedLive?.course?.key,
                         onCourseClick = { detailCourse = it },
-                        onAddCourse = {
-                            editingCourse = null
-                            editorOpen = true
-                        },
+                        onAddCourse = { openAddCourse(null) },
                         modifier = Modifier.weight(1f),
                     )
                 } else {
@@ -206,7 +225,7 @@ fun TimetableScreen(
                         beyondViewportPageCount = 1,
                     ) { page ->
                         val week = page + 1
-                        val courses = timetable.coursesOfWeek(week)
+                        val courses = remember(timetable, week) { timetable.coursesOfWeek(week) }
                         TimetableGrid(
                             courses = courses,
                             onDayClick = { day ->
@@ -218,8 +237,11 @@ fun TimetableScreen(
                             startDate = timetable.startDate,
                             showWeekend = state.showWeekend,
                             classTimes = state.classTimes,
-                            liveKey = live?.course?.key,
+                            liveKey = live?.course?.key?.takeIf { week == currentWeek },
+                            today = today,
                             onCourseClick = { detailCourse = it },
+                            onOverlapClick = { overlappingCourses = it },
+                            onEmptySlotClick = { openAddCourse(it) },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -233,13 +255,26 @@ fun TimetableScreen(
     if (editorOpen) {
         CourseEditorDialog(
             initial = editingCourse,
-            maxWeek = timetable?.maxWeek ?: state.maxWeek,
+            slot = editorSlot,
+            maxWeek = maxWeek,
+            defaultDay = defaultAddDay,
             existing = timetable?.courses.orEmpty(),
             onDismiss = { editorOpen = false },
             onConfirm = { draft ->
                 onSaveCourse(editingCourse, draft)
                 editorOpen = false
                 detailCourse = null
+            },
+        )
+    }
+
+    if (overlappingCourses.isNotEmpty()) {
+        OverlappingCoursesDialog(
+            courses = overlappingCourses,
+            onDismiss = { overlappingCourses = emptyList() },
+            onSelect = { course ->
+                overlappingCourses = emptyList()
+                detailCourse = course
             },
         )
     }
@@ -252,6 +287,7 @@ fun TimetableScreen(
             onDismiss = { detailCourse = null },
             onEdit = {
                 editingCourse = detail
+                editorSlot = null
                 editorOpen = true
                 detailCourse = null
             },
@@ -261,6 +297,44 @@ fun TimetableScreen(
             },
         )
     }
+}
+
+@Composable
+private fun OverlappingCoursesDialog(
+    courses: List<Course>,
+    onDismiss: () -> Unit,
+    onSelect: (Course) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${courses.size} 门课程时间重叠") },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                courses.forEach { course ->
+                    Surface(
+                        onClick = { onSelect(course) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                            Text(course.name, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                listOf(dayText(course.day) + " 第 ${sectionText(course)} 节", course.room, course.teacher)
+                                    .filter { it.isNotBlank() }.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
 }
 
 @Composable
@@ -500,7 +574,10 @@ private fun LocalModeBanner(onBindAccount: () -> Unit) {
 
 @Composable
 private fun WeekCard(
-    state: MainUiState,
+    selectedWeek: Int,
+    currentWeek: Int,
+    maxWeek: Int,
+    startDate: String?,
     weekCourseCount: Int,
     liveCourseName: String?,
     onPreviousWeek: () -> Unit,
@@ -508,8 +585,10 @@ private fun WeekCard(
     onCurrentWeek: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val isCurrentWeek = state.selectedWeek == state.currentWeek
-    val dateRange = TermCalendar.dateRange(state.timetable?.startDate, state.selectedWeek)
+    val isCurrentWeek = selectedWeek == currentWeek
+    val dateRange = remember(startDate, selectedWeek, currentWeek) {
+        TermCalendar.dateRange(startDate, selectedWeek)
+    }
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
         shape = RoundedCornerShape(20.dp),
@@ -518,18 +597,18 @@ private fun WeekCard(
     ) {
         Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onPreviousWeek, enabled = state.selectedWeek > 1) {
+                IconButton(onClick = onPreviousWeek, enabled = selectedWeek > 1) {
                     Icon(Icons.Rounded.ChevronLeft, contentDescription = "上一周")
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (isCurrentWeek) "本周 · 第 ${state.selectedWeek} 周" else "第 ${state.selectedWeek} 周",
+                        if (isCurrentWeek) "本周 · 第 $selectedWeek 周" else "第 $selectedWeek 周",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(dateRange, style = MaterialTheme.typography.bodySmall)
                 }
-                IconButton(onClick = onNextWeek, enabled = state.selectedWeek < state.maxWeek) {
+                IconButton(onClick = onNextWeek, enabled = selectedWeek < maxWeek) {
                     Icon(Icons.Rounded.ChevronRight, contentDescription = "下一周")
                 }
             }

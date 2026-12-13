@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +31,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,16 +90,21 @@ fun TimetableGrid(
     classTimes: List<SectionTime> = ClassTimeDefaults.times,
     liveKey: String? = null,
     onDayClick: ((Int) -> Unit)? = null,
+    onOverlapClick: (List<Course>) -> Unit,
+    onEmptySlotClick: (CourseSlot) -> Unit,
+    today: LocalDate = LocalDate.now(),
 ) {
     val dark = isSystemInDarkTheme()
-    val hasWeekendCourse = courses.any { it.day > 5 }
-    val showDays = showWeekend || hasWeekendCourse
-    val days = if (showDays) (1..7).toList() else (1..5).toList()
-    val maxSection = maxOf(classTimes.size, courses.maxOfOrNull { it.endSection } ?: 0)
-    val cellHeight = 60.dp
-    val timeColumnWidth = 40.dp
-    val today = LocalDate.now()
-    val dates = TermCalendar.weekDates(startDate, week)
+    val dayCourses = remember(courses) { courses.groupBy { it.day } }
+    val days = if (showWeekend || 6 in dayCourses || 7 in dayCourses) 1..7 else 1..5
+    val maxSection = remember(classTimes.size, courses) {
+        maxOf(classTimes.size, courses.maxOfOrNull { it.endSection } ?: 0)
+    }
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val cellHeight = (52 * fontScale).dp
+    val timeColumnWidth = (38 * fontScale).dp
+    val dates = remember(startDate, week, today) { TermCalendar.weekDates(startDate, week) }
+    val todayColumn = dates.indexOf(today) + 1
     val lineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
 
     Column(modifier.fillMaxWidth()) {
@@ -105,7 +114,7 @@ fun TimetableGrid(
                 DayHeader(
                     day = day,
                     date = dates.getOrNull(day - 1),
-                    isToday = today.dayOfWeek.value == day && today in dates,
+                    isToday = day == todayColumn,
                     modifier = Modifier.weight(1f).then(
                         if (onDayClick == null) Modifier else Modifier.clickable(
                             onClickLabel = "查看当天课程",
@@ -115,7 +124,7 @@ fun TimetableGrid(
             }
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(2.dp))
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Row(
@@ -131,10 +140,14 @@ fun TimetableGrid(
                 )
                 days.forEach { day ->
                     DayColumn(
-                        courses = courses.filter { it.day == day },
+                        courses = dayCourses[day].orEmpty(),
+                        day = day,
+                        week = week,
+                        onOverlapClick = onOverlapClick,
+                        onEmptySlotClick = onEmptySlotClick,
                         cellHeight = cellHeight,
                         maxSection = maxSection,
-                        isToday = today.dayOfWeek.value == day && today in dates,
+                        isToday = day == todayColumn,
                         dark = dark,
                         lineColor = lineColor,
                         liveKey = liveKey,
@@ -213,15 +226,16 @@ private fun SectionRail(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val groupTint = colors.surfaceContainerLow
     Column(modifier) {
         for (section in 1..sections) {
             Column(
                 Modifier
                     .height(cellHeight)
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .background(if (isShadedSection(section)) groupTint else Color.Transparent),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Top,
+                verticalArrangement = Arrangement.Center,
             ) {
                 Text(
                     text = section.toString(),
@@ -231,9 +245,11 @@ private fun SectionRail(
                 )
                 Text(
                     text = classTimes.getOrNull(section - 1)?.start.orEmpty(),
-                    fontSize = 7.sp,
-                    lineHeight = 8.5.sp,
-                    color = colors.onSurfaceVariant.copy(alpha = 0.5f),
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -244,6 +260,10 @@ private fun SectionRail(
 @Composable
 private fun DayColumn(
     courses: List<Course>,
+    day: Int,
+    week: Int,
+    onOverlapClick: (List<Course>) -> Unit,
+    onEmptySlotClick: (CourseSlot) -> Unit,
     cellHeight: androidx.compose.ui.unit.Dp,
     maxSection: Int,
     isToday: Boolean,
@@ -253,20 +273,30 @@ private fun DayColumn(
     onCourseClick: (Course) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val laidCourses = remember(courses) { layoutDay(courses) }
-    val todayTint = MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.07f else 0.035f)
-    BoxWithConstraints(
-        modifier = modifier.background(if (isToday) todayTint else Color.Transparent),
-    ) {
-        val maxWidth = this.maxWidth
+    val blocks = remember(courses) { layoutDay(courses) }
+    val freeSections = remember(blocks, maxSection) { emptySections(blocks, maxSection) }
+    val colors = MaterialTheme.colorScheme
+    val todayTint = colors.primary.copy(alpha = if (dark) 0.09f else 0.05f)
+    val groupTint = colors.surfaceContainerLow
+    Box(modifier) {
         Canvas(Modifier.fillMaxSize()) {
+            for (section in 1..maxSection) {
+                if (isShadedSection(section)) {
+                    drawRect(
+                        color = groupTint,
+                        topLeft = Offset(0f, (section - 1) * cellHeight.toPx()),
+                        size = androidx.compose.ui.geometry.Size(size.width, cellHeight.toPx()),
+                    )
+                }
+            }
+            if (isToday) drawRect(todayTint)
             for (i in 1 until maxSection) {
                 val y = i * cellHeight.toPx()
                 drawLine(
                     color = lineColor,
                     start = Offset(0f, y),
                     end = Offset(size.width, y),
-                    strokeWidth = 0.6.dp.toPx(),
+                    strokeWidth = (if (i % 2 == 0) 1.dp else 0.5.dp).toPx(),
                 )
             }
             drawLine(
@@ -277,60 +307,92 @@ private fun DayColumn(
             )
         }
 
-        laidCourses.forEach { laid ->
-            val course = laid.course
-            val laneWidth = maxWidth / laid.lanes
-            val palette = courseColors(course.name, dark)
-            val shape = RoundedCornerShape(11.dp)
+        for (section in freeSections) {
+            Box(
+                Modifier
+                    .offset(y = cellHeight * (section - 1))
+                    .fillMaxWidth()
+                    .height(cellHeight)
+                    .semantics { contentDescription = "周${"一二三四五六日"[day - 1]}第${section}节，空课位" }
+                    .clickable(role = Role.Button, onClickLabel = "添加课程") {
+                        onEmptySlotClick(CourseSlot(day, section, week))
+                    },
+            )
+        }
+
+        blocks.forEach { block ->
+            val course = block.courses.firstOrNull { it.key == liveKey } ?: block.courses.first()
+            val overlap = block.courses.size > 1
+            val palette = if (overlap) {
+                CourseColors(colors.secondaryContainer, colors.onSecondaryContainer, colors.secondary)
+            } else courseColors(course.name, dark)
+            val shape = RoundedCornerShape(8.dp)
             val live = course.key == liveKey
             Row(
                 modifier = Modifier
-                    .offset(
-                        x = laneWidth * laid.lane + 1.dp,
-                        y = cellHeight * (course.startSection - 1) + 2.dp,
-                    )
-                    .width(maxOf(1.dp, laneWidth - 2.dp))
-                    .height(maxOf(1.dp, cellHeight * course.sectionSpan - 4.dp))
+                    .offset(y = cellHeight * (block.startSection - 1))
+                    .fillMaxWidth()
+                    .height(cellHeight * (block.endSection - block.startSection + 1))
+                    .padding(horizontal = 1.dp, vertical = 2.dp)
                     .clip(shape)
                     .background(palette.container)
                     .then(
                         if (live) Modifier.border(1.5.dp, palette.bar, shape) else Modifier,
                     )
-                    .clickable { onCourseClick(course) },
+                    .semantics {
+                        if (live) stateDescription = "上课中"
+                    }
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (overlap) "选择重叠课程" else "查看课程详情",
+                    ) {
+                        if (overlap) onOverlapClick(block.courses) else onCourseClick(course)
+                    },
             ) {
-                Box(Modifier.width(3.dp).fillMaxHeight().background(palette.bar))
+                Box(Modifier.width(2.dp).fillMaxHeight().background(palette.bar))
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .padding(start = 4.dp, end = 3.dp, top = 4.dp, bottom = 2.dp),
+                        .padding(horizontal = 3.dp, vertical = 3.dp),
                 ) {
+                    if (overlap) {
+                        Text(
+                            text = "${block.courses.size} 门",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.content,
+                            maxLines = 1,
+                        )
+                    }
                     Text(
                         text = course.name,
-                        fontSize = if (course.sectionSpan >= 2) 10.5.sp else 9.5.sp,
-                        lineHeight = 12.5.sp,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.content,
-                        maxLines = if (course.sectionSpan >= 3) 3 else 2,
+                        maxLines = if (overlap) 1 else if (course.sectionSpan >= 2) 3 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (course.sectionSpan >= 2 && course.room.isNotBlank()) {
-                        Spacer(Modifier.height(2.dp))
+                    if (!overlap && course.room.isNotBlank()) {
+                        Spacer(Modifier.height(1.dp))
                         Text(
                             text = course.room,
-                            fontSize = 8.5.sp,
-                            lineHeight = 10.sp,
-                            color = palette.content.copy(alpha = 0.72f),
-                            maxLines = 2,
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                            color = palette.content,
+                            maxLines = if (course.sectionSpan >= 2) 2 else 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (live) {
+                    if (live && block.endSection > block.startSection) {
                         Spacer(Modifier.weight(1f))
                         Text(
                             text = "上课中",
-                            fontSize = 7.5.sp,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
-                            color = palette.bar,
+                            color = palette.content,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -339,45 +401,33 @@ private fun DayColumn(
     }
 }
 
-private data class LaidCourse(
-    val course: Course,
-    val lane: Int,
-    val lanes: Int,
-)
+private fun isShadedSection(section: Int): Boolean = (section - 1) / 2 % 2 == 1
 
-private fun layoutDay(courses: List<Course>): List<LaidCourse> {
-    if (courses.isEmpty()) return emptyList()
-    val sorted = courses.sortedWith(compareBy({ it.startSection }, { it.endSection }))
-    val result = mutableListOf<LaidCourse>()
+internal data class CourseBlock(val courses: List<Course>, val endSection: Int) {
+    val startSection: Int get() = courses.first().startSection
+}
+
+/** Collapse connected overlaps, but keep back-to-back (non-overlapping) classes separate. */
+internal fun layoutDay(courses: List<Course>): List<CourseBlock> = buildList {
+    val sorted = courses.sortedWith(compareBy({ it.startSection }, { it.endSection }, { it.name }))
     var group = mutableListOf<Course>()
-    var groupEnd = -1
-
-    fun emitGroup() {
-        if (group.isEmpty()) return
-        val lanes = mutableListOf<MutableList<Course>>()
-        group.forEach { course ->
-            val lane = lanes.indexOfFirst { lane ->
-                lane.none { existing -> overlaps(existing, course) }
-            }.let { if (it >= 0) it else { lanes.add(mutableListOf()); lanes.lastIndex } }
-            lanes[lane].add(course)
+    var groupEnd = 0
+    for (course in sorted) {
+        if (group.isNotEmpty() && course.startSection > groupEnd) {
+            add(CourseBlock(group, groupEnd))
+            group = mutableListOf()
         }
-        lanes.forEachIndexed { laneIndex, laneCourses ->
-            laneCourses.forEach { course ->
-                result.add(LaidCourse(course, laneIndex, lanes.size))
-            }
-        }
-        group = mutableListOf()
-        groupEnd = -1
-    }
-
-    sorted.forEach { course ->
-        if (group.isNotEmpty() && course.startSection > groupEnd) emitGroup()
         group.add(course)
         groupEnd = maxOf(groupEnd, course.endSection)
     }
-    emitGroup()
-    return result
+    if (group.isNotEmpty()) add(CourseBlock(group, groupEnd))
 }
 
-private fun overlaps(a: Course, b: Course): Boolean =
-    a.startSection <= b.endSection && a.endSection >= b.startSection
+internal fun emptySections(blocks: List<CourseBlock>, maxSection: Int): List<Int> = buildList {
+    var nextSection = 1
+    for (block in blocks) {
+        addAll(nextSection until minOf(block.startSection, maxSection + 1))
+        nextSection = block.endSection + 1
+    }
+    addAll(nextSection..maxSection)
+}

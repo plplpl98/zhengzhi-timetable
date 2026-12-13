@@ -45,6 +45,8 @@ private enum class WeekMode(val label: String) {
     CUSTOM("自定义"),
 }
 
+data class CourseSlot(val day: Int, val section: Int, val week: Int)
+
 @Composable
 fun CourseEditorDialog(
     initial: Course?,
@@ -52,38 +54,48 @@ fun CourseEditorDialog(
     existing: List<Course>,
     onDismiss: () -> Unit,
     onConfirm: (Course) -> Unit,
+    slot: CourseSlot? = null,
+    defaultDay: Int = 1,
 ) {
+    val safeMax = maxWeek.coerceIn(1, 30)
+    val oddWeeks = remember(safeMax) { (1..safeMax step 2).toSet() }
+    val evenWeeks = remember(safeMax) { (2..safeMax step 2).toSet() }
     var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
     var teacher by remember(initial) { mutableStateOf(initial?.teacher.orEmpty()) }
     var room by remember(initial) { mutableStateOf(initial?.room.orEmpty()) }
     var campus by remember(initial) { mutableStateOf(initial?.campus.orEmpty()) }
-    var day by remember(initial) { mutableIntStateOf(initial?.day ?: 1) }
-    var startSection by remember(initial) { mutableIntStateOf(initial?.startSection ?: 1) }
-    var endSection by remember(initial) { mutableIntStateOf(initial?.endSection ?: 2) }
-    var mode by remember(initial) {
+    var day by remember(initial, slot) { mutableIntStateOf(initial?.day ?: slot?.day ?: defaultDay) }
+    var startSection by remember(initial, slot) {
+        mutableIntStateOf(initial?.startSection ?: slot?.section ?: 1)
+    }
+    var endSection by remember(initial, slot) {
+        mutableIntStateOf(initial?.endSection ?: slot?.section ?: 2)
+    }
+    var mode by remember(initial, slot) {
         mutableStateOf(
             when {
-                initial == null || initial.weeks.isEmpty() -> WeekMode.ALL
-                initial.rawWeeks.contains("单") -> WeekMode.ODD
-                initial.rawWeeks.contains("双") -> WeekMode.EVEN
+                initial == null -> if (slot == null) WeekMode.ALL else WeekMode.CUSTOM
+                initial.weeks.isEmpty() -> WeekMode.ALL
+                initial.weeks == oddWeeks && initial.rawWeeks.contains("单") -> WeekMode.ODD
+                initial.weeks == evenWeeks && initial.rawWeeks.contains("双") -> WeekMode.EVEN
                 else -> WeekMode.CUSTOM
             },
         )
     }
-    var customWeeks by remember(initial) {
+    var customWeeks by remember(initial, slot) {
         mutableStateOf(
-            initial?.rawWeeks?.takeIf { it.isNotBlank() }
-                ?: initial?.weeks?.sorted()?.joinToString(",").orEmpty(),
+            if (initial == null) slot?.week?.toString().orEmpty()
+            else initial.rawWeeks.takeIf { CourseParser.parseWeeks(it) == initial.weeks }
+                ?: initial.weeks.sorted().joinToString(","),
         )
     }
     var showErrors by remember { mutableStateOf(false) }
-    val safeMax = maxWeek.coerceIn(1, 30)
-
-    val weeks: Set<Int> = when (mode) {
+    val parsedWeeks = remember(customWeeks) { CourseParser.parseWeeks(customWeeks) }
+    val weeks = when (mode) {
         WeekMode.ALL -> emptySet()
-        WeekMode.ODD -> (1..safeMax).filter { it % 2 == 1 }.toSet()
-        WeekMode.EVEN -> (1..safeMax).filter { it % 2 == 0 }.toSet()
-        WeekMode.CUSTOM -> CourseParser.parseWeeks(customWeeks)
+        WeekMode.ODD -> oddWeeks
+        WeekMode.EVEN -> evenWeeks
+        WeekMode.CUSTOM -> parsedWeeks
     }
     val rawWeeks = when (mode) {
         WeekMode.ALL -> ""
@@ -94,9 +106,11 @@ fun CourseEditorDialog(
 
     val nameError = showErrors && name.isBlank()
     val weekError = showErrors && mode == WeekMode.CUSTOM && weeks.isEmpty()
-    val valid = name.isNotBlank() && (mode != WeekMode.CUSTOM || weeks.isNotEmpty())
+    val hasWeeks = mode == WeekMode.ALL || weeks.isNotEmpty()
+    val valid = name.isNotBlank() && hasWeeks
 
-    val conflict = remember(day, startSection, endSection, weeks, mode, existing, initial) {
+    val conflict = remember(day, startSection, endSection, weeks, hasWeeks, existing, initial) {
+        if (!hasWeeks) return@remember null
         existing.firstOrNull { other ->
             other.key != initial?.key &&
                 other.day == day &&
@@ -222,6 +236,7 @@ fun CourseEditorDialog(
                     WeekMode.entries.forEach { item ->
                         FilterChip(
                             selected = mode == item,
+                            enabled = item != WeekMode.EVEN || evenWeeks.isNotEmpty(),
                             onClick = { mode = item },
                             label = { Text(item.label) },
                         )
@@ -308,7 +323,7 @@ fun CourseEditorDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = ::submit, enabled = valid) {
+            TextButton(onClick = ::submit) {
                 Text(if (initial == null) "添加" else "保存")
             }
         },

@@ -68,8 +68,7 @@ object CourseParser {
 
             val start = numbers.first()
             val end = if (numbers.size >= 2) numbers[1] else start
-            for (week in start..maxOf(start, end)) {
-                if (week !in 1..30) continue
+            for (week in maxOf(1, start)..minOf(30, maxOf(start, end))) {
                 if (odd && week % 2 == 0) continue
                 if (even && week % 2 == 1) continue
                 result.add(week)

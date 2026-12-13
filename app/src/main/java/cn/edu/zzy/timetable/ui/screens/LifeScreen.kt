@@ -97,6 +97,8 @@ fun LifeScreen(
     onLogin: (String, String) -> Unit,
     onToggleDevice: (IlifeDevice) -> Unit,
     onToggleNfcDevice: () -> Unit,
+    onStopActiveDevice: () -> Unit,
+    onForgetActiveDevice: () -> Unit,
     onScannedDevice: (String) -> Unit,
     onRefreshProducts: () -> Unit,
     onSelectProduct: (String) -> Unit,
@@ -104,7 +106,6 @@ fun LifeScreen(
     onVerifyOrder: () -> Unit,
     onCancelOrder: () -> Unit,
     onOpenOfficial: () -> Unit,
-    onClearRecharge: () -> Unit,
     onClearNfc: () -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -139,6 +140,8 @@ fun LifeScreen(
         onRefresh = onRefresh,
         onToggleDevice = onToggleDevice,
         onToggleNfcDevice = onToggleNfcDevice,
+        onStopActiveDevice = onStopActiveDevice,
+        onForgetActiveDevice = onForgetActiveDevice,
         onScan = onScan,
         onRefreshProducts = onRefreshProducts,
         onSelectProduct = onSelectProduct,
@@ -146,7 +149,6 @@ fun LifeScreen(
         onVerifyOrder = onVerifyOrder,
         onCancelOrder = onCancelOrder,
         onOpenOfficial = onOpenOfficial,
-        onClearRecharge = onClearRecharge,
         onClearNfc = onClearNfc,
         onLogout = onLogout,
     )
@@ -379,13 +381,14 @@ private fun LifeContent(
     onRefresh: () -> Unit,
     onToggleDevice: (IlifeDevice) -> Unit,
     onToggleNfcDevice: () -> Unit,
+    onStopActiveDevice: () -> Unit,
+    onForgetActiveDevice: () -> Unit,
     onRefreshProducts: () -> Unit,
     onSelectProduct: (String) -> Unit,
     onCreateOrder: (String) -> Unit,
     onVerifyOrder: () -> Unit,
     onCancelOrder: () -> Unit,
     onOpenOfficial: () -> Unit,
-    onClearRecharge: () -> Unit,
     onClearNfc: () -> Unit,
     onScan: () -> Unit,
     onLogout: () -> Unit,
@@ -399,13 +402,54 @@ private fun LifeContent(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        life.activeDevice?.let { active ->
+            item(key = "active-device") {
+                var forgetDialog by remember(life.phone, active) { mutableStateOf(false) }
+                if (forgetDialog) {
+                    AlertDialog(
+                        onDismissRequest = { forgetDialog = false },
+                        title = { Text("清除本机设备记录？") },
+                        text = { Text("请先确认设备已结束使用。清除记录不会停止设备或结束计费。") },
+                        confirmButton = {
+                            TextButton(
+                                enabled = life.deviceBusyId.isBlank(),
+                                onClick = {
+                                    forgetDialog = false
+                                    onForgetActiveDevice()
+                                },
+                            ) { Text("清除记录") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { forgetDialog = false }) { Text("取消") }
+                        },
+                    )
+                }
+                Surface(shape = RoundedCornerShape(18.dp), color = colors.primaryContainer) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text("上次启动：${active.name}", style = MaterialTheme.typography.titleSmall)
+                        Text("当前使用状态未确认。")
+                        OutlinedButton(
+                            onClick = onStopActiveDevice,
+                            enabled = life.deviceBusyId.isBlank(),
+                        ) {
+                            Text(if (life.deviceBusyId == active.id) "正在处理…" else "结束使用")
+                        }
+                        TextButton(
+                            onClick = { forgetDialog = true },
+                            enabled = life.deviceBusyId.isBlank(),
+                        ) { Text("清除本机记录") }
+                    }
+                }
+            }
+        }
         item {
             NfcCard(
                 tagId = life.nfcTagId,
                 note = life.nfcNote,
                 device = life.nfcDevice,
+                statusUnconfirmed = life.activeDevice != null && life.activeDevice.id == life.nfcDevice?.id,
                 busy = life.nfcBusy || (life.nfcDevice != null && life.deviceBusyId == life.nfcDevice.id),
-                onToggle = onToggleNfcDevice,
+                onToggle = onToggleNfcDevice.takeIf { life.activeDevice == null },
                 onClear = onClearNfc,
                 onScan = onScan,
             )
@@ -448,7 +492,6 @@ private fun LifeContent(
                 onVerifyOrder = onVerifyOrder,
                 onCancelOrder = onCancelOrder,
                 onOpenOfficial = onOpenOfficial,
-                onClear = onClearRecharge,
             )
         }
 
@@ -467,6 +510,8 @@ private fun LifeContent(
                 DeviceRow(
                     device = device,
                     busy = life.deviceBusyId == device.id,
+                    enabled = life.deviceBusyId.isBlank() && life.activeDevice == null,
+                    statusUnconfirmed = life.activeDevice?.id == device.id,
                     onToggle = { onToggleDevice(device) },
                 )
             }
@@ -502,7 +547,17 @@ private fun LifeContent(
         AlertDialog(
             onDismissRequest = { logoutDialog = false },
             title = { Text("退出惠生活798？") },
-            text = { Text("本机保存的 token 会被清除，下次需要重新用短信验证码登录。") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("下次需要重新用短信验证码登录。")
+                    if (life.activeDevice != null) {
+                        Text("退出不会结束设备使用。再次登录同一账号后可继续操作上次启动的设备。")
+                    }
+                    if (life.rechargeBillId.isNotBlank()) {
+                        Text("再次登录同一账号后可继续查询或取消待处理充值订单。")
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -686,7 +741,6 @@ private fun RechargeCard(
     onVerifyOrder: () -> Unit,
     onCancelOrder: () -> Unit,
     onOpenOfficial: () -> Unit,
-    onClear: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val hasOrder = billId.isNotBlank()
@@ -921,6 +975,7 @@ private fun NfcCard(
     onToggle: (() -> Unit)?,
     onClear: () -> Unit,
     onScan: (() -> Unit)? = null,
+    statusUnconfirmed: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -957,7 +1012,7 @@ private fun NfcCard(
                                 buildString {
                                     append(device.name)
                                     append(" · ")
-                                    append(device.statusText)
+                                    append(if (statusUnconfirmed) "使用状态未确认" else device.statusText)
                                     if (tagId.isNotBlank()) append(" · $tagId")
                                 }
                             }
@@ -969,12 +1024,12 @@ private fun NfcCard(
                         color = colors.onSurfaceVariant,
                     )
                 }
-                if ((tagId.isNotBlank() || device != null) && device?.running != true) {
+                if (tagId.isNotBlank() || device != null) {
                     TextButton(onClick = onClear, enabled = !busy) { Text("取消") }
                 }
             }
             val canToggle = device != null && onToggle != null
-            val canScan = onScan != null && device?.running != true
+            val canScan = onScan != null
             if (canToggle || canScan) {
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -1053,7 +1108,13 @@ private fun SectionTitle(
 }
 
 @Composable
-private fun DeviceRow(device: IlifeDevice, busy: Boolean, onToggle: () -> Unit) {
+private fun DeviceRow(
+    device: IlifeDevice,
+    busy: Boolean,
+    enabled: Boolean,
+    statusUnconfirmed: Boolean,
+    onToggle: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1088,7 +1149,7 @@ private fun DeviceRow(device: IlifeDevice, busy: Boolean, onToggle: () -> Unit) 
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = device.statusText,
+                    text = if (statusUnconfirmed) "使用状态未确认" else device.statusText,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (device.running) colors.primary else colors.onSurfaceVariant,
                 )
@@ -1097,9 +1158,9 @@ private fun DeviceRow(device: IlifeDevice, busy: Boolean, onToggle: () -> Unit) 
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             } else {
                 if (device.running) {
-                    OutlinedButton(onClick = onToggle) { Text("结束") }
+                    OutlinedButton(onClick = onToggle, enabled = enabled) { Text("结束") }
                 } else {
-                    FilledTonalButton(onClick = onToggle) { Text("启动") }
+                    FilledTonalButton(onClick = onToggle, enabled = enabled) { Text("启动") }
                 }
             }
         }

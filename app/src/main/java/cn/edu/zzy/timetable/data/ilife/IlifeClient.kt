@@ -597,21 +597,21 @@ class IlifeClient {
                 val obj = get("$BASE/bill/view-full", token, APP_DEVICE, mapOf("id" to orderId))
                 if (obj.optInt("code", -1) != 0) return@runCatching null
                 obj.optJSONObject("data")?.optJSONObject("bill")?.optInt("status", -1)
+                    ?.takeIf { it >= 0 }
             }.getOrNull()
         }
 
-    /** 放弃本次充值订单（尽力而为，失败不打扰用户）。 */
-    suspend fun closeOrder(token: String, billId: String) = withContext(Dispatchers.IO) {
-        if (billId.isBlank()) return@withContext
+    /** 服务端确认关闭后，才允许清除本机订单。 */
+    suspend fun closeOrder(token: String, billId: String): Boolean = withContext(Dispatchers.IO) {
+        if (billId.isBlank()) return@withContext false
         runCatching {
             post(
                 "$BASE/trans/close",
                 token,
                 APP_DEVICE,
                 JSONObject().put("bid", billId).put("billId", billId).put("bill_id", billId).put("id", billId),
-            )
-        }
-        Unit
+            ).optInt("code", -1) == 0
+        }.getOrDefault(false)
     }
 
     // ---------------------------------------------------------------- 工具

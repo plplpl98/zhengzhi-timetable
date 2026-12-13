@@ -41,6 +41,12 @@ class CourseParserTest {
         assertEquals(emptySet<Int>(), CourseParser.parseWeeks("周次另行通知"))
     }
 
+    @Test(timeout = 1_000)
+    fun `clips large ranges before iterating through weeks`() {
+        assertEquals(setOf(27, 29), CourseParser.parseWeeks("27-2147483647周(单)"))
+        assertEquals(emptySet<Int>(), CourseParser.parseWeeks("31-2147483647周"))
+    }
+
     @Test
     fun `parses compact section notation`() {
         assertEquals(5 to 6, CourseParser.parseSections("0506"))

@@ -10,7 +10,11 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import cn.edu.zzy.timetable.data.affairs.AffairsStored
+import cn.edu.zzy.timetable.data.ilife.IlifeActiveDevice
+import cn.edu.zzy.timetable.data.ilife.IlifePendingRecharge
 import cn.edu.zzy.timetable.data.ilife.IlifeStored
+import cn.edu.zzy.timetable.data.ilife.ilifePendingRechargeKey
+import cn.edu.zzy.timetable.data.ilife.ilifeActiveDeviceKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -41,6 +45,14 @@ class PreferencesRepository(context: Context) {
             ?: timetables[TermOption(selectedYear, selectedTerm).storageKey]
             ?: current
 
+        val ilifePhone = raw[Keys.ILIFE_PHONE].orEmpty()
+        val ilifeToken = secureStore.decrypt(raw[Keys.ILIFE_TOKEN].orEmpty()).orEmpty()
+        val ilifeActiveDevice = if (ilifeToken.isBlank()) null else {
+            ilifeActiveDeviceKey(ilifePhone)?.let { key ->
+                raw[stringPreferencesKey(key)]?.let { parseIlifeActiveDevice(it) }
+            }
+        }
+
         StoredState(
             username = raw[Keys.USERNAME].orEmpty(),
             password = secureStore.decrypt(raw[Keys.PASSWORD].orEmpty()).orEmpty(),
@@ -66,12 +78,18 @@ class PreferencesRepository(context: Context) {
                 lastSyncAt = raw[Keys.AFFAIRS_LAST_SYNC] ?: 0L,
             ),
             ilife = IlifeStored(
-                token = secureStore.decrypt(raw[Keys.ILIFE_TOKEN].orEmpty()).orEmpty(),
-                phone = raw[Keys.ILIFE_PHONE].orEmpty(),
+                token = ilifeToken,
+                phone = ilifePhone,
                 uid = raw[Keys.ILIFE_UID].orEmpty(),
                 name = raw[Keys.ILIFE_NAME].orEmpty(),
                 ep = raw[Keys.ILIFE_EP].orEmpty(),
                 lastSyncAt = raw[Keys.ILIFE_LAST_SYNC] ?: 0L,
+                activeDevice = ilifeActiveDevice,
+                pendingRecharge = if (ilifeToken.isBlank()) null else {
+                    ilifePendingRechargeKey(ilifePhone)?.let { key ->
+                        raw[stringPreferencesKey(key)]?.let(IlifePendingRecharge::fromJson)
+                    }
+                },
             ),
             themeMode = ThemeMode.fromKey(raw[Keys.THEME_MODE]),
             themePalette = ThemePalette.fromKey(raw[Keys.THEME_PALETTE]),
@@ -205,6 +223,56 @@ class PreferencesRepository(context: Context) {
         it[Keys.ILIFE_LAST_SYNC] = stored.lastSyncAt
     }
 
+    suspend fun updateIlifeProfile(stored: IlifeStored) = edit {
+        if (secureStore.decrypt(it[Keys.ILIFE_TOKEN].orEmpty()) == stored.token &&
+            it[Keys.ILIFE_PHONE] == stored.phone
+        ) {
+            it[Keys.ILIFE_UID] = stored.uid
+            it[Keys.ILIFE_NAME] = stored.name
+            it[Keys.ILIFE_EP] = stored.ep
+            it[Keys.ILIFE_LAST_SYNC] = stored.lastSyncAt
+        }
+    }
+
+    suspend fun saveIlifeActiveDevice(phone: String, active: IlifeActiveDevice?) {
+        val key = stringPreferencesKey(requireNotNull(ilifeActiveDeviceKey(phone)))
+        edit { prefs ->
+            if (active == null) prefs.remove(key)
+            else prefs[key] = JSONObject().put("id", active.id).put("name", active.name).toString()
+        }
+    }
+
+    suspend fun clearIlifeActiveDevice(phone: String, expected: IlifeActiveDevice) {
+        val key = stringPreferencesKey(requireNotNull(ilifeActiveDeviceKey(phone)))
+        edit {
+            if (it[key]?.let(::parseIlifeActiveDevice) == expected) it.remove(key)
+        }
+    }
+
+    private fun parseIlifeActiveDevice(value: String): IlifeActiveDevice? = runCatching {
+        val obj = JSONObject(value)
+        val id = obj.getString("id").takeIf { it.isNotBlank() } ?: return null
+        IlifeActiveDevice(id, obj.getString("name"))
+    }.getOrNull()
+
+    suspend fun saveIlifePendingRecharge(phone: String, pending: IlifePendingRecharge): Boolean {
+        val key = stringPreferencesKey(requireNotNull(ilifePendingRechargeKey(phone)))
+        val prefs = appContext.appDataStore.edit {
+            if (it[key]?.let(IlifePendingRecharge::fromJson) == null) {
+                it[key] = pending.toJson()
+            }
+        }
+        return prefs[key]?.let(IlifePendingRecharge::fromJson) == pending
+    }
+
+    suspend fun clearIlifePendingRecharge(phone: String, orderId: String) {
+        val key = stringPreferencesKey(requireNotNull(ilifePendingRechargeKey(phone)))
+        edit {
+            if (it[key]?.let(IlifePendingRecharge::fromJson)?.orderId == orderId) it.remove(key)
+        }
+    }
+
+    // Keep account-scoped records for the same account's next login.
     suspend fun clearIlife() = edit {
         it.remove(Keys.ILIFE_TOKEN)
         it.remove(Keys.ILIFE_PHONE)

@@ -252,6 +252,7 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
             runCatching { PayTask(activity).payV2(orderInfo, true) }.getOrNull()
         }
         viewModel.onAlipayResult(
+            orderInfo,
             result?.get("resultStatus").orEmpty(),
             result?.get("memo"),
         )
@@ -415,6 +416,8 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
                             onSendSms = viewModel::sendLifeSms,
                             onLogin = viewModel::loginLife,
                             onToggleDevice = viewModel::toggleLifeDevice,
+                            onStopActiveDevice = viewModel::stopActiveLifeDevice,
+                            onForgetActiveDevice = viewModel::forgetActiveLifeDevice,
                             onToggleNfcDevice = viewModel::toggleNfcDevice,
                             onScannedDevice = viewModel::onScannedDevice,
                             onRefreshProducts = viewModel::refreshLifeProducts,
@@ -423,7 +426,6 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
                             onVerifyOrder = viewModel::verifyLifeOrder,
                             onCancelOrder = viewModel::cancelLifeOrder,
                             onOpenOfficial = viewModel::openOfficialIlife,
-                            onClearRecharge = viewModel::clearLifeRecharge,
                             onClearNfc = viewModel::clearNfc,
                             onLogout = viewModel::logoutLife,
                         )

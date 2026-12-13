@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.LocalDate
 
 enum class MainTab { TIMETABLE, EXAMS, AFFAIRS, LIFE, SETTINGS }
@@ -106,6 +107,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private var pendingLogin: TimetableRepository.PendingLogin? = null
     private var skippedUpdateVersion: Long = 0L
+    private var lifeSession = 0L
+    private var lifeTagRequest = 0L
 
     init {
         boot()
@@ -152,6 +155,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     phone = stored.ilife.phone,
                     uid = stored.ilife.uid,
                     name = stored.ilife.name,
+                    activeDevice = stored.ilife.activeDevice,
+                    rechargeBillId = stored.ilife.pendingRecharge?.orderId.orEmpty(),
+                    rechargeAmount = stored.ilife.pendingRecharge?.amount ?: 0.0,
                 ),
                 affairs = AffairsUiState(
                     storedAccount = stored.affairs.account,
@@ -545,7 +551,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loginLife(phone: String, smsCode: String) {
         val s = _state.value.ilife
-        if (s.loginBusy) return
+        if (s.loginBusy || s.loggedIn) return
         val mobile = phone.trim()
         val code = smsCode.trim()
         if (!mobile.matches(Regex("1\\d{10}"))) {
@@ -560,6 +566,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val result = ilifeRepository.login(mobile, code)
             result.onSuccess { stored ->
+                lifeSession++
                 _state.value = _state.value.copy(
                     ilife = _state.value.ilife.copy(
                         loggedIn = true,
@@ -567,6 +574,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         phone = stored.phone,
                         uid = stored.uid,
                         name = stored.name,
+                        activeDevice = stored.activeDevice,
+                        rechargeBillId = stored.pendingRecharge?.orderId.orEmpty(),
+                        rechargeAmount = stored.pendingRecharge?.amount ?: 0.0,
                         error = null,
                         captcha = null,
                     ),
@@ -592,23 +602,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshLife() {
         val life = _state.value.ilife
         if (!life.loggedIn || life.loading) return
+        val session = lifeSession
         _state.value = _state.value.copy(ilife = life.copy(loading = true, error = null))
         viewModelScope.launch {
             val stored = ilifeRepository.stored()
+            if (session != lifeSession) return@launch
             if (!stored.loggedIn) {
+                lifeSession++
                 _state.value = _state.value.copy(
-                    ilife = _state.value.ilife.copy(loggedIn = false, loading = false),
+                    ilife = IlifeUiState(),
                 )
                 return@launch
             }
             val snapshot = ilifeRepository.refresh(stored)
+            if (session != lifeSession) return@launch
             if (snapshot.authExpired) {
-                ilifeRepository.logout()
+                lifeSession++
                 val text = snapshot.error ?: "登录状态已过期，请重新登录"
                 _state.value = _state.value.copy(
-                    ilife = IlifeUiState(error = text),
+                    ilife = IlifeUiState(error = text, loginBusy = true),
                     message = UiMessage(text = text, isError = true),
                 )
+                ilifeRepository.logout()
+                _state.value = _state.value.copy(ilife = _state.value.ilife.copy(loginBusy = false))
                 refreshLifeCaptcha()
                 return@launch
             }
@@ -643,28 +659,75 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleLifeDevice(device: IlifeDevice) {
         val life = _state.value.ilife
-        if (life.deviceBusyId.isNotBlank()) return
-        _state.value = _state.value.copy(ilife = life.copy(deviceBusyId = device.id, error = null))
+        val current = life.devices.firstOrNull { it.id == device.id } ?: return
+        commandLifeDevice(current, start = !current.running && life.activeDevice?.id != current.id)
+    }
+
+    fun stopActiveLifeDevice() {
+        val active = _state.value.ilife.activeDevice ?: return
+        commandLifeDevice(IlifeDevice(active.id, active.name, running = true), start = false)
+    }
+
+    fun forgetActiveLifeDevice() {
+        val life = _state.value.ilife
+        val active = life.activeDevice ?: return
+        if (!life.loggedIn || life.deviceBusyId.isNotBlank()) return
+        val session = lifeSession
+        _state.value = _state.value.copy(ilife = life.copy(deviceBusyId = active.id))
         viewModelScope.launch {
-            val stored = ilifeRepository.stored()
-            val (ok, text) = ilifeRepository.toggleDevice(stored, device, start = !device.running)
+            val saved = try {
+                repository.preferences.clearIlifeActiveDevice(life.phone, active)
+                true
+            } catch (_: IOException) {
+                false
+            }
+            if (session != lifeSession) return@launch
             _state.value = _state.value.copy(
                 ilife = _state.value.ilife.copy(
                     deviceBusyId = "",
-                    error = if (ok) null else text,
+                    activeDevice = active.takeUnless { saved },
                 ),
-                message = UiMessage(text = "${device.name}：$text", isError = !ok),
+                message = UiMessage(
+                    text = if (saved) "已清除本机设备记录" else "未能清除本机设备记录，请重试",
+                    isError = !saved,
+                ),
             )
-            if (ok) {
-                _state.value = _state.value.copy(
-                    ilife = _state.value.ilife.copy(
-                        devices = _state.value.ilife.devices.map {
-                            if (it.id == device.id) it.copy(running = !device.running) else it
-                        },
-                    ),
-                )
-                refreshLife()
-            }
+        }
+    }
+
+    private fun commandLifeDevice(device: IlifeDevice, start: Boolean) {
+        val life = _state.value.ilife
+        if (!life.loggedIn || life.deviceBusyId.isNotBlank() || device.id.isBlank()) return
+        if (start && life.activeDevice != null) {
+            _state.value = _state.value.copy(
+                message = UiMessage(text = "请先结束上次启动的设备", isError = true),
+            )
+            return
+        }
+        val session = lifeSession
+        _state.value = _state.value.copy(ilife = life.copy(deviceBusyId = device.id, error = null))
+        viewModelScope.launch {
+            val stored = ilifeRepository.stored()
+            if (session != lifeSession) return@launch
+            val result = ilifeRepository.toggleDevice(stored, device, start, life.activeDevice)
+            if (session != lifeSession) return@launch
+            val current = _state.value.ilife
+            val text = if (!result.saved) "${result.message}，但设备记录未能保存到本机" else result.message
+            _state.value = _state.value.copy(
+                ilife = current.copy(
+                    deviceBusyId = "",
+                    activeDevice = result.activeDevice,
+                    error = text.takeIf { !result.acknowledged || !result.saved },
+                    devices = if (result.acknowledged) current.devices.map {
+                        if (it.id == device.id) it.copy(running = start) else it
+                    } else current.devices,
+                    nfcDevice = current.nfcDevice?.let {
+                        if (result.acknowledged && it.id == device.id) it.copy(running = start) else it
+                    },
+                ),
+                message = UiMessage(text = "${device.name}：$text", isError = !result.acknowledged || !result.saved),
+            )
+            if (result.acknowledged && result.saved) refreshLife()
         }
     }
 
@@ -703,7 +766,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun createLifeOrder(productId: String) {
         val life = _state.value.ilife
-        if (!life.loggedIn || life.orderBusy || life.rechargeBusy) return
+        if (!life.loggedIn || life.orderBusy || life.rechargeBusy || life.rechargeBillId.isNotBlank()) return
+        val session = lifeSession
         val product = life.products.firstOrNull { it.id == productId }
         if (product == null) {
             _state.value = _state.value.copy(
@@ -724,11 +788,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             val stored = ilifeRepository.stored()
-            val order = ilifeRepository.createOrder(stored, productId)
+            if (session != lifeSession || stored.phone != life.phone) return@launch
+            val order = ilifeRepository.createOrder(stored, product)
+            if (session != lifeSession) return@launch
             if (!order.ok) {
+                val pending = ilifeRepository.stored().pendingRecharge
+                if (session != lifeSession) return@launch
                 _state.value = _state.value.copy(
                     ilife = _state.value.ilife.copy(
                         orderBusy = false,
+                        rechargeBillId = pending?.orderId ?: order.orderId,
+                        rechargeAmount = pending?.amount ?: product.price.takeIf { order.orderId.isNotBlank() } ?: 0.0,
                         rechargeNote = order.message,
                     ),
                     message = UiMessage(text = order.message, isError = true),
@@ -737,6 +807,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             val orderId = order.orderId
             val pay = ilifeRepository.prepayAlipay(stored, orderId)
+            if (session != lifeSession) return@launch
             if (!pay.ok || pay.paymentString.isNullOrBlank()) {
                 _state.value = _state.value.copy(
                     ilife = _state.value.ilife.copy(
@@ -763,13 +834,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 支付宝 SDK 返回结果后回调：清空待支付参数并查询订单状态。 */
-    fun onAlipayResult(resultStatus: String, memo: String? = null) {
+    fun onAlipayResult(orderInfo: String, resultStatus: String, memo: String? = null) {
         val life = _state.value.ilife
+        if (life.pendingAlipay != orderInfo) return
         val orderId = life.rechargeBillId
         val success = resultStatus == "9000"
         val processing = resultStatus == "8000" || resultStatus == "6004"
         val message = when {
-            success -> "充值成功"
+            success -> "支付宝支付成功，等待惠生活798确认充值"
             processing -> "支付结果确认中，请稍后刷新余额"
             resultStatus == "6001" -> "已取消支付"
             memo.isNullOrBlank() -> "支付失败"
@@ -786,13 +858,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 主动查询充值订单；已付款（status=3）则刷新钱包。 */
     fun verifyLifeOrder(orderId: String = _state.value.ilife.rechargeBillId) {
-        if (orderId.isBlank()) return
+        val life = _state.value.ilife
+        if (!life.loggedIn || orderId.isBlank() || life.rechargeBillId != orderId ||
+            life.orderBusy || life.rechargeBusy || life.pendingAlipay != null
+        ) return
+        val session = lifeSession
+        _state.value = _state.value.copy(ilife = life.copy(rechargeBusy = true))
         viewModelScope.launch {
             val stored = ilifeRepository.stored()
+            if (session != lifeSession || stored.phone != life.phone) return@launch
             val status = ilifeRepository.billStatus(stored, orderId)
-            if (status == 3) {
+            val cleared = status == 3 && ilifeRepository.clearPendingRecharge(stored, orderId)
+            if (session != lifeSession) return@launch
+            if (cleared) {
                 _state.value = _state.value.copy(
                     ilife = _state.value.ilife.copy(
+                        rechargeBusy = false,
                         rechargeNote = "充值订单已付款",
                         rechargeBillId = "",
                         rechargeAmount = 0.0,
@@ -801,44 +882,45 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     message = UiMessage(text = "充值成功"),
                 )
                 refreshLife()
-            } else if (status != null) {
+            } else {
                 _state.value = _state.value.copy(
                     ilife = _state.value.ilife.copy(
-                        rechargeNote = "订单状态：$status，若已付款请稍后刷新余额",
+                        rechargeBusy = false,
+                        rechargeNote = when (status) {
+                            3 -> "充值订单已付款，但未能清除本机记录，请重试"
+                            null -> "暂未查询到订单状态，请稍后重试"
+                            else -> "订单状态：$status，若已付款请稍后查询订单"
+                        },
                     ),
                 )
             }
         }
     }
 
-    /** 放弃当前充值订单，回到输入金额的状态。 */
     fun cancelLifeOrder() {
         val life = _state.value.ilife
-        if (life.rechargeBillId.isBlank() || life.orderBusy || life.rechargeBusy) {
-            clearLifeRecharge()
-            return
-        }
+        val orderId = life.rechargeBillId
+        if (!life.loggedIn || orderId.isBlank() || life.orderBusy || life.rechargeBusy ||
+            life.pendingAlipay != null
+        ) return
+        val session = lifeSession
+        _state.value = _state.value.copy(ilife = life.copy(rechargeBusy = true))
         viewModelScope.launch {
             val stored = ilifeRepository.stored()
-            ilifeRepository.closeOrder(stored, life.rechargeBillId)
+            if (session != lifeSession || stored.phone != life.phone) return@launch
+            val closed = ilifeRepository.closeOrder(stored, orderId)
+            val cleared = closed && ilifeRepository.clearPendingRecharge(stored, orderId)
+            if (session != lifeSession) return@launch
             _state.value = _state.value.copy(
                 ilife = _state.value.ilife.copy(
-                    rechargeBillId = "",
-                    rechargeAmount = 0.0,
-                    rechargeNote = null,
-                    pendingAlipay = null,
-                ),
-            )
-        }
-    }
-
-    fun clearLifeRecharge() {
-        val life = _state.value.ilife
-        if (life.rechargeNote != null || life.pendingAlipay != null) {
-            _state.value = _state.value.copy(
-                ilife = life.copy(
-                    rechargeNote = null,
-                    pendingAlipay = null,
+                    rechargeBusy = false,
+                    rechargeBillId = if (cleared) "" else orderId,
+                    rechargeAmount = if (cleared) 0.0 else life.rechargeAmount,
+                    rechargeNote = when {
+                        cleared -> "订单已取消"
+                        closed -> "订单已取消，但未能清除本机记录，请重试"
+                        else -> "未能确认订单已取消，请查询订单或重试"
+                    },
                 ),
             )
         }
@@ -889,7 +971,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val hex = tagId.joinToString("") { "%02X".format(it.toInt() and 0xFF) }
         val code = nfcCodeFrom(uri) ?: hex
         val life = _state.value.ilife
-        if (life.nfcDevice?.running == true || life.deviceBusyId.isNotBlank()) return
         _state.value = _state.value.copy(
             ilife = life.copy(
                 nfcTagId = code,
@@ -933,7 +1014,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val life = _state.value.ilife
-        if (life.nfcDevice?.running == true || life.deviceBusyId.isNotBlank()) return
+        lifeTagRequest++
         val known = life.devices.firstOrNull { it.id.equals(code, ignoreCase = true) }
         val prefilled = known?.let {
             IlifeTagDevice(id = it.id, name = it.name, kind = "设备", running = it.running)
@@ -965,11 +1046,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun resolveNfcDevice(code: String) {
-        if (_state.value.ilife.nfcBusy || code.isBlank()) return
+        if (code.isBlank()) return
+        val request = ++lifeTagRequest
+        val session = lifeSession
         _state.value = _state.value.copy(ilife = _state.value.ilife.copy(nfcBusy = true))
         viewModelScope.launch {
             val stored = ilifeRepository.stored()
             val device = ilifeRepository.resolveTagDevice(stored, code)
+            if (session != lifeSession || request != lifeTagRequest) return@launch
             val current = _state.value.ilife
             _state.value = _state.value.copy(
                 ilife = current.copy(
@@ -989,39 +1073,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleNfcDevice() {
         val life = _state.value.ilife
         val device = life.nfcDevice ?: return
-        if (life.deviceBusyId.isNotBlank()) return
-        val proxy = IlifeDevice(id = device.id, name = device.name, running = device.running)
-        _state.value = _state.value.copy(ilife = life.copy(deviceBusyId = device.id, error = null))
-        viewModelScope.launch {
-            val stored = ilifeRepository.stored()
-            val (ok, text) = ilifeRepository.toggleDevice(stored, proxy, start = !device.running)
-            val current = _state.value.ilife
-            _state.value = _state.value.copy(
-                ilife = current.copy(
-                    deviceBusyId = "",
-                    error = if (ok) null else text,
-                    nfcDevice = current.nfcDevice?.copy(
-                        running = if (ok) !device.running else device.running,
-                    ),
-                ),
-                message = UiMessage(text = "${device.name}：$text", isError = !ok),
-            )
-            if (ok) {
-                _state.value = _state.value.copy(
-                    ilife = _state.value.ilife.copy(
-                        devices = _state.value.ilife.devices.map {
-                            if (it.id == device.id) it.copy(running = !device.running) else it
-                        },
-                    ),
-                )
-                refreshLife()
-            }
+        if (life.activeDevice?.id == device.id) {
+            stopActiveLifeDevice()
+        } else {
+            commandLifeDevice(IlifeDevice(device.id, device.name, device.running), start = !device.running)
         }
     }
 
     fun clearNfc() {
         val life = _state.value.ilife
-        if (life.nfcDevice?.running == true || life.deviceBusyId.isNotBlank()) return
+        lifeTagRequest++
         if (life.nfcTagId.isNotBlank() || life.nfcNote != null || life.nfcDevice != null) {
             _state.value = _state.value.copy(
                 ilife = life.copy(nfcTagId = "", nfcNote = null, nfcDevice = null, nfcBusy = false),
@@ -1030,6 +1091,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logoutLife() {
+        val life = _state.value.ilife
+        if (life.orderBusy || life.rechargeBusy || life.pendingAlipay != null) {
+            _state.value = _state.value.copy(
+                message = UiMessage(text = "请等待充值操作完成后再退出", isError = true),
+            )
+            return
+        }
+        if (life.deviceBusyId.isNotBlank()) {
+            _state.value = _state.value.copy(
+                message = UiMessage(text = "请等待设备操作完成后再退出", isError = true),
+            )
+            return
+        }
+        lifeSession++
+        _state.value = _state.value.copy(ilife = IlifeUiState(loginBusy = true))
         viewModelScope.launch {
             ilifeRepository.logout()
             _state.value = _state.value.copy(

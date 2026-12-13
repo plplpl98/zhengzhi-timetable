@@ -3,7 +3,11 @@ package cn.edu.zzy.timetable.data.ilife
 import android.content.Context
 import cn.edu.zzy.timetable.data.PreferencesRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import java.io.IOException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -41,13 +45,14 @@ class IlifeRepository(context: Context) {
         withContext(Dispatchers.IO) {
             val existing = preferences.load().ilife
             client.login(phone, smsCode).map { fresh ->
+                val sameAccount = existing.phone == fresh.phone
                 val merged = fresh.copy(
-                    name = existing.name,
-                    ep = existing.ep,
+                    name = existing.name.takeIf { sameAccount }.orEmpty(),
+                    ep = existing.ep.takeIf { sameAccount }.orEmpty(),
                     lastSyncAt = System.currentTimeMillis(),
                 )
                 preferences.saveIlife(merged)
-                merged
+                preferences.load().ilife
             }
         }
 
@@ -79,7 +84,7 @@ class IlifeRepository(context: Context) {
                         accountUid != stored.uid ||
                         (ep.isNotBlank() && ep != stored.ep))
                 ) {
-                    preferences.saveIlife(
+                    preferences.updateIlifeProfile(
                         stored.copy(
                             uid = accountUid,
                             name = name,
@@ -111,29 +116,77 @@ class IlifeRepository(context: Context) {
         }
     }
 
+    data class DeviceCommandResult(
+        val acknowledged: Boolean,
+        val message: String,
+        val activeDevice: IlifeActiveDevice?,
+        val saved: Boolean = true,
+    )
+
     suspend fun toggleDevice(
         stored: IlifeStored,
         device: IlifeDevice,
         start: Boolean,
-    ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        val message = if (start) {
-            client.startDevice(stored.token, device.id)
-        } else {
-            client.stopDevice(stored.token, device.id)
+        active: IlifeActiveDevice?,
+    ): DeviceCommandResult = withContext(Dispatchers.IO) {
+        if (!stored.loggedIn || ilifeActiveDeviceKey(stored.phone) == null) {
+            return@withContext DeviceCommandResult(false, "请重新登录后操作设备", active)
         }
-        if (message == null) true to (if (start) "已启动" else "已结束") else false to message
+        // Finish saving a command's acknowledgement even if the ViewModel is cleared in flight.
+        withContext(NonCancellable) command@{
+            val failure = if (start) {
+                client.startDevice(stored.token, device.id)
+            } else {
+                client.stopDevice(stored.token, device.id)
+            }
+            // Read endpoints expose global / defaulted status, not current usage for this account.
+            val next = if (start && failure == null) IlifeActiveDevice(device.id, device.name)
+                else active?.afterCommand(device.id, start, acknowledged = failure == null)
+            if (failure != null) return@command DeviceCommandResult(false, failure, next)
+            val saved = try {
+                if (next != active) preferences.saveIlifeActiveDevice(stored.phone, next)
+                true
+            } catch (_: IOException) {
+                false
+            }
+            DeviceCommandResult(true, if (start) "已启动" else "已结束", next, saved)
+        }
     }
 
-    /** 创建充值订单，返回服务端订单号。 */
+    // Serialize the creation and save across ViewModels in this process.
+    private companion object {
+        val createOrderMutex = Mutex()
+    }
+
     suspend fun createOrder(
         stored: IlifeStored,
-        productId: String,
+        product: IlifeProduct,
     ): IlifeRechargeResult = withContext(Dispatchers.IO) {
-        if (stored.token.isBlank()) {
-            return@withContext IlifeRechargeResult(false, "未登录")
+        if (!stored.loggedIn || ilifePendingRechargeKey(stored.phone) == null) {
+            return@withContext IlifeRechargeResult(false, "请重新登录后充值")
         }
-        // uid 即 account.id，也就是钱包的 owner.id。
-        client.createRechargeOrder(stored.token, stored.ep, stored.uid, productId)
+        if (!product.price.isFinite() || product.price <= 0) {
+            return@withContext IlifeRechargeResult(false, "充值金额无效")
+        }
+        createOrderMutex.withLock {
+            withContext(NonCancellable) create@{
+                val current = preferences.load().ilife
+                if (current.phone != stored.phone || current.token != stored.token) {
+                    return@create IlifeRechargeResult(false, "登录状态已变更，请重试")
+                }
+                current.pendingRecharge?.let {
+                    return@create IlifeRechargeResult(false, "请先处理已有充值订单", orderId = it.orderId)
+                }
+                val result = client.createRechargeOrder(current.token, current.ep, current.uid, product.id)
+                if (!result.ok) return@create result
+                val saved = try {
+                    preferences.saveIlifePendingRecharge(current.phone, IlifePendingRecharge(result.orderId, product.price))
+                } catch (_: IOException) {
+                    false
+                }
+                if (saved) result else result.copy(ok = false, message = "订单已创建，但未能保存到本机，请查询或取消订单")
+            }
+        }
     }
 
     /** 用 NFC 卡号解析设备；未登录或无匹配时返回 null。 */
@@ -167,9 +220,18 @@ class IlifeRepository(context: Context) {
             else client.products(stored.token, stored.ep)
         }
 
-    suspend fun closeOrder(stored: IlifeStored, billId: String) =
-        withContext(Dispatchers.IO) {
-            if (stored.token.isNotBlank()) client.closeOrder(stored.token, billId)
+    suspend fun closeOrder(stored: IlifeStored, billId: String): Boolean =
+        stored.loggedIn && client.closeOrder(stored.token, billId)
+
+    suspend fun clearPendingRecharge(stored: IlifeStored, orderId: String): Boolean =
+        withContext(Dispatchers.IO + NonCancellable) {
+            if (ilifePendingRechargeKey(stored.phone) == null) return@withContext false
+            try {
+                preferences.clearIlifePendingRecharge(stored.phone, orderId)
+                true
+            } catch (_: IOException) {
+                false
+            }
         }
 
     suspend fun logout() {
