@@ -28,8 +28,8 @@ android {
         applicationId = "cn.edu.zzy.timetable"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.1.3"
+        versionCode = 15
+        versionName = "1.1.4"
 
         // 本项目只面向国内主流真机：armeabi-v7a 与 arm64-v8a（见下方 splits）
         buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")

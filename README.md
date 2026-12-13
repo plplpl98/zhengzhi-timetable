@@ -41,11 +41,11 @@
 - `app-armeabi-v7a-debug.apk`
 - `app-arm64-v8a-debug.apk`
 
-发布版本为 `1.1.3`（`versionCode 14`）。维护者用本机签名配置构建发布 APK，再汇总两个 ARM ABI 的 APK、源码 ZIP 和校验和。
+发布版本为 `1.1.4`（`versionCode 15`）。维护者用本机签名配置构建发布 APK，再汇总两个 ARM ABI 的 APK、源码 ZIP 和校验和。
 
 ```bash
 ./gradlew assembleRelease
-bash scripts/package_release.sh 1.1.3 14
+bash scripts/package_release.sh 1.1.4 15
 ```
 
 签名私钥和配置文件保存在维护者本机。没有签名配置时，Gradle 会生成未签名的 APK。工具要求与校验步骤见[本机发布流程](docs/release.md)。

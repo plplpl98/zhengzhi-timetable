@@ -1197,10 +1197,10 @@ private fun BillRow(bill: IlifeBill) {
             )
         }
         Text(
-            text = (if (bill.refund) "+" else "-") + "%.2f".format(bill.amount),
+            text = bill.amountText(),
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
-            color = if (bill.refund) colors.primary else colors.onSurface,
+            color = if (bill.isCredit) colors.primary else colors.onSurface,
         )
     }
 }

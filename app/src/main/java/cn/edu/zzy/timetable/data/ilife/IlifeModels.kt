@@ -1,6 +1,8 @@
 package cn.edu.zzy.timetable.data.ilife
 
 import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.abs
 
 /** 惠生活798 在本机保存的登录状态（token 加密存储）。 */
 data class IlifeStored(
@@ -93,8 +95,11 @@ data class IlifeBill(
     val title: String,
     val amount: Double,
     val time: Long,
-    val refund: Boolean,
-)
+    val isCredit: Boolean,
+) {
+    internal fun amountText(locale: Locale = Locale.getDefault(Locale.Category.FORMAT)): String =
+        String.format(locale, "%+.2f", if (isCredit) abs(amount) else -abs(amount))
+}
 
 /** 官方充值支付渠道（微信、支付宝等，由服务端下发）。 */
 data class IlifePayChannel(

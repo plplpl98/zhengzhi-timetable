@@ -119,25 +119,24 @@ fun TimetableScreen(
     var preferredDay by rememberSaveable { mutableIntStateOf(LocalDate.now().dayOfWeek.value) }
     val selectedDay = preferredDay
     val maxWeek = remember(timetable) { state.maxWeek }
-    var today by remember { mutableStateOf(LocalDate.now()) }
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    val today = now.toLocalDate()
+    val occurrences = remember(timetable, state.classTimes, maxWeek) {
+        timetable?.let { LiveSchedule.occurrences(it, state.classTimes, maxWeek) }.orEmpty()
+    }
+    val upcoming = remember(occurrences, now) { LiveSchedule.currentOrNext(occurrences, now) }
     val currentWeek = remember(timetable?.startDate, maxWeek, today) {
         TermCalendar.currentWeek(timetable?.startDate, maxWeek, today)
     }
-    var live by remember(timetable, maxWeek, state.classTimes) {
-        mutableStateOf(LiveSchedule.current(timetable?.courses.orEmpty(), currentWeek, currentWeek, state.classTimes))
-    }
-    LaunchedEffect(timetable, maxWeek, state.classTimes) {
-        if (timetable == null || timetable.courses.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(Unit) {
         while (true) {
-            val now = LocalDateTime.now()
-            val date = now.toLocalDate()
-            if (today != date) today = date
-            val week = TermCalendar.currentWeek(timetable.startDate, maxWeek, date)
-            live = LiveSchedule.current(timetable.courses, week, week, state.classTimes, now)
-            delay((60 - now.second) * 1_000L - now.nano / 1_000_000)
+            val clock = LocalDateTime.now()
+            now = clock
+            delay((60 - clock.second) * 1_000L - clock.nano / 1_000_000)
         }
     }
-    val selectedLive = live?.takeIf { state.selectedWeek == currentWeek }
+    val ongoing = upcoming?.takeIf { now >= it.start }
+    val selectedLive = ongoing?.takeIf { state.selectedWeek == currentWeek }
     val defaultAddDay = if (dayView) selectedDay else 1
 
     val pagerState = rememberPagerState(
@@ -164,11 +163,43 @@ fun TimetableScreen(
                 maxWeek = maxWeek,
                 startDate = timetable?.startDate,
                 weekCourseCount = weekCourses.size,
-                liveCourseName = selectedLive?.course?.name,
                 onPreviousWeek = onPreviousWeek,
                 onNextWeek = onNextWeek,
                 onCurrentWeek = onCurrentWeek,
             )
+
+            if (timetable != null && timetable.courses.isNotEmpty()) {
+                val message = when {
+                    ongoing != null -> "正在上课 · 还有 ${ongoing.minutesUntilEnd(now)} 分钟下课"
+                    upcoming != null -> {
+                        val date = upcoming.start.toLocalDate()
+                        val day = when (date) {
+                            today -> "今天"
+                            today.plusDays(1) -> "明天"
+                            else -> TermCalendar.monthDay(date)
+                        }
+                        "下一门课 · $day ${upcoming.start.toLocalTime()}"
+                    }
+                    occurrences.isNotEmpty() -> "恭喜！这个学期后面没有课啦 🎉"
+                    else -> null
+                }
+                if (message != null) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Text(message, style = MaterialTheme.typography.labelLarge)
+                            if (upcoming != null) Text(
+                                upcoming.course.name, style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
 
             if (state.localMode) {
                 LocalModeBanner(onBindAccount = onBindAccount)
@@ -237,7 +268,7 @@ fun TimetableScreen(
                             startDate = timetable.startDate,
                             showWeekend = state.showWeekend,
                             classTimes = state.classTimes,
-                            liveKey = live?.course?.key?.takeIf { week == currentWeek },
+                            liveKey = ongoing?.course?.key?.takeIf { week == currentWeek },
                             today = today,
                             onCourseClick = { detailCourse = it },
                             onOverlapClick = { overlappingCourses = it },
@@ -579,7 +610,6 @@ private fun WeekCard(
     maxWeek: Int,
     startDate: String?,
     weekCourseCount: Int,
-    liveCourseName: String?,
     onPreviousWeek: () -> Unit,
     onNextWeek: () -> Unit,
     onCurrentWeek: () -> Unit,
@@ -612,13 +642,13 @@ private fun WeekCard(
                     Icon(Icons.Rounded.ChevronRight, contentDescription = "下一周")
                 }
             }
-            if (liveCourseName != null || !isCurrentWeek || weekCourseCount > 0) {
+            if (!isCurrentWeek || weekCourseCount > 0) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        liveCourseName?.let { "上课中 · $it" } ?: "$weekCourseCount 节安排",
+                        "$weekCourseCount 节安排",
                         modifier = Modifier.weight(1f).padding(vertical = 4.dp),
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,

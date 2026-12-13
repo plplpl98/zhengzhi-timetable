@@ -393,34 +393,44 @@ class IlifeClient {
                 )
                 val data = obj.opt("data")
                 if (BuildConfig.DEBUG) logStructure("bills", data)
-                val arr = when (data) {
-                    is JSONArray -> data
-                    is JSONObject -> data.optJSONArray("lst")
-                        ?: data.optJSONArray("list")
-                        ?: data.optJSONArray("rows")
-                        ?: data.optJSONArray("data")
-                    else -> null
-                } ?: return@runCatching emptyList()
-                val list = mutableListOf<IlifeBill>()
-                for (i in 0 until arr.length()) {
-                    val item = arr.optJSONObject(i) ?: continue
-                    val rawTime = numLong(item, "utime", "ctime", "time")
-                    list += IlifeBill(
-                        id = firstString(item, "id", "bid", "billId", "no"),
-                        title = firstString(item, "msg", "title", "desc")
-                            .ifBlank { "消费记录" },
-                        amount = numDouble(item, "payment", "payAmount", "amount", "money"),
-                        time = if (rawTime in 1..9_999_999_999L && rawTime < 100_000_000_000L) {
-                            rawTime * 1000
-                        } else {
-                            rawTime
-                        },
-                        refund = numInt(item, "dir", "direction") == 2,
-                    )
-                }
-                list
+                parseBills(data)
             }.getOrElse { emptyList() }
         }
+
+    internal fun parseBills(data: Any?): List<IlifeBill> {
+        val arr = when (data) {
+            is JSONArray -> data
+            is JSONObject -> data.optJSONArray("lst")
+                ?: data.optJSONArray("list")
+                ?: data.optJSONArray("rows")
+                ?: data.optJSONArray("data")
+                ?: data.optJSONArray("records")
+                ?: data.optJSONArray("items")
+                ?: data.optJSONArray("content")
+            else -> null
+        } ?: return emptyList()
+
+        return (0 until arr.length()).mapNotNull { i ->
+            val item = arr.optJSONObject(i) ?: return@mapNotNull null
+            val rawTime = sequenceOf("utime", "ctime", "time")
+                .map { numLong(item, it) }
+                .firstOrNull { it > 0 } ?: 0L
+            // Bill category describes the transaction; payment can be positive for either kind.
+            val isCredit = when (numInt(item, "cata")) {
+                1 -> true // wallet recharge, also used by POST /bill/save
+                6 -> false // device consumption
+                else -> numInt(item, "dir", "direction") == 2
+            }
+            IlifeBill(
+                id = firstString(item, "id", "bid", "billId", "no"),
+                title = firstString(item, "msg", "title", "desc")
+                    .ifBlank { if (isCredit) "入账记录" else "消费记录" },
+                amount = numDouble(item, "payment", "payAmount", "amount", "money"),
+                time = if (rawTime in 1..9_999_999_999L) rawTime * 1000 else rawTime,
+                isCredit = isCredit,
+            )
+        }.sortedByDescending { it.time }
+    }
 
     // ---------------------------------------------------------------- 充值
 

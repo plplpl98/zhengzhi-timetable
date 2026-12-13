@@ -1,21 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Outline and page block of the school notebook. -->
+    <path
+        android:fillColor="#332554"
+        android:pathData="M40,30 L65,27 Q74,26 75,35 L79,69 Q80,77 72,79 L44,83 Q35,84 34,75 L30,41 Q29,32 40,30 Z" />
+    <path
+        android:fillColor="#FFF0DE"
+        android:pathData="M39,61 L75,57 L76.5,70 Q77,75 71,76 L44,80 Q37,81 37,75 Z" />
+    <path
+        android:fillColor="#D2BBF9"
+        android:pathData="M40,33 L65,30 Q71,29 72,35 L76,66 Q77,72 71,73 L43,77 Q37,78 36,72 L33,41 Q32,34 40,33 Z" />
+    <path
+        android:fillColor="#A487DC"
+        android:pathData="M40,33 L43,33 L48,76 L43,77 Q37,78 36,72 L33,41 Q32,34 40,33 Z" />
+    <path
+        android:fillColor="#F6EAFE"
+        android:pathData="M48,34 L65,32 Q70,31 71,36 L72,43 Q66,36 48,34 Z" />
+
+    <!-- Binding and expressive eyes remain legible at launcher sizes. -->
+    <path
+        android:fillColor="#FFF0DE"
+        android:pathData="M32,43 L39,42 A1.5,1.5 0,0 1,40 45 L33,46 A1.5,1.5 0,0 1,32 43 Z M34,59 L41,58 A1.5,1.5 0,0 1,42 61 L35,62 A1.5,1.5 0,0 1,34 59 Z" />
+    <path
+        android:fillColor="#332554"
+        android:pathData="M49,48 C54,47 55,58 51,59 C47,60 45,49 49,48 Z M63,46 C68,45 69,56 65,57 C61,58 59,47 63,46 Z M55,61 Q58,63 61,60 Q62,60 62,62 Q59,67 55,63 Q54,62 55,61 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M35,32 L73,32 C76.31,32 79,34.69 79,38 L79,76 C79,79.31 76.31,82 73,82 L35,82 C31.69,82 29,79.31 29,76 L29,38 C29,34.69 31.69,32 35,32 Z" />
+        android:pathData="M48,50 A1.5,1.5 0,1 1,51 50 A1.5,1.5 0,1 1,48 50 Z M62,48 A1.5,1.5 0,1 1,65 48 A1.5,1.5 0,1 1,62 48 Z" />
     <path
-        android:fillColor="#005247"
-        android:pathData="M29,44 L79,44 L79,51 L29,51 Z" />
+        android:fillColor="#C85281"
+        android:pathData="M46,62 Q49,61 50,63 Q50,65 47,65 Q44,66 44,64 Q44,63 46,62 Z M67,59 Q70,58 71,60 Q71,62 68,62 Q65,63 65,61 Q65,60 67,59 Z" />
+
+    <!-- Manga sparkles accent the notebook without crowding the face. -->
     <path
-        android:fillColor="#005247"
-        android:pathData="M39,26 L45,26 L45,39 L39,39 Z" />
-    <path
-        android:fillColor="#005247"
-        android:pathData="M63,26 L69,26 L69,39 L63,39 Z" />
-    <path
-        android:fillColor="#FFC857"
-        android:pathData="M42.5,62 L49,68.5 L64.5,53 L71,59.5 L49,81.5 L36,68.5 Z" />
+        android:fillColor="#FFF0DE"
+        android:strokeColor="#63448D"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="round"
+        android:pathData="M79,32 Q80,37 85,38 Q80,39 79,44 Q78,39 73,38 Q78,37 79,32 Z M27,63 Q28,67 32,68 Q28,69 27,73 Q26,69 22,68 Q26,67 27,63 Z" />
 </vector>
