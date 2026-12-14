@@ -1,13 +1,13 @@
 # 发布流程
 
-1. 发布版本为 `1.0`（`versionCode 21`），应用 ID 为 `cn.edu.zzy.timetable`。APK 分为 `arm64-v8a` 与 `armeabi-v7a`，升级安装须使用上一版的签名证书。
+1. 发布版本为 `1.1`（`versionCode 22`），应用 ID 为 `cn.edu.zzy.timetable`。APK 分为 `arm64-v8a` 与 `armeabi-v7a`，升级安装须使用上一版的签名证书。
 2. 在维护者的发布电脑上准备 JDK 17、Android SDK Platform 35 和签名配置。源码使用 Gradle Wrapper。将 Android SDK Build Tools 的 `aapt`、`apksigner` 和 `7z`、`sha256sum` 加入 PATH。在 Windows 可使用 Git Bash 和 7-Zip 的默认安装路径，也可以用 `SEVEN_ZIP`、`AAPT`、`APKSIGNER` 指定工具。
 3. `keystore.properties` 和发布密钥只留在发布电脑上。更新源需使用可公开获取的 HTTPS 地址，凭据不得写入源码、构建参数、URL 或更新清单。
 4. 等两份已签名的 release APK 构建完成后执行打包命令。
 
 ```bash
 ./gradlew assembleRelease
-bash scripts/package_release.sh 1.0 21
+bash scripts/package_release.sh 1.1 22
 (cd release/1.0 && sha256sum -c SHA256SUMS.txt)
 ```
 

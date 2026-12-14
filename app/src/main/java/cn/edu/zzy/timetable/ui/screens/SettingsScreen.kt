@@ -115,8 +115,7 @@ fun SettingsScreen(
     onSaveClassTimes: (List<SectionTime>) -> Unit = {},
     onSaveWeeks: (Int) -> Unit = {},
     onRestoreCourse: (Course) -> Unit = {},
-    onSetThemeMode: (ThemeMode) -> Unit = {},
-    onSetThemePalette: (ThemePalette) -> Unit = {},
+    onOpenAppearance: () -> Unit,
 ) {
     var showTermPicker by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -165,8 +164,16 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ProfileCard(state)
-            SectionLabel("外观")
-            AppearancePanel(state.themeMode, state.themePalette, onSetThemeMode, onSetThemePalette)
+            SectionLabel("个性化")
+            SettingsCard {
+                SettingsRow(
+                    icon = Icons.Rounded.Wallpaper,
+                    title = "外观",
+                    subtitle = "${state.themeMode.label} · ${state.themePalette.label}",
+                    onClick = onOpenAppearance,
+                    trailing = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
+                )
+            }
             SectionLabel("教务账号")
             SettingsCard {
                 SettingsRow(
@@ -249,6 +256,15 @@ fun SettingsScreen(
                     },
                 )
                 RowDivider()
+                SettingsRow(
+                    icon = Icons.Rounded.Weekend,
+                    title = "显示周末",
+                    subtitle = "周六、周日有课时会自动显示",
+                    trailing = { Switch(checked = state.showWeekend, onCheckedChange = onToggleWeekend) },
+                )
+            }
+            SectionLabel("课程管理")
+            SettingsCard {
                 val canExport = !timetable?.courses.isNullOrEmpty()
                 SettingsRow(
                     icon = Icons.Rounded.Download,
@@ -284,18 +300,7 @@ fun SettingsScreen(
                         )
                     },
                 )
-                RowDivider()
-                SettingsRow(
-                    icon = Icons.Rounded.Weekend,
-                    title = "显示周末",
-                    subtitle = "周六、周日有课时会自动显示",
-                    trailing = {
-                        Switch(
-                            checked = state.showWeekend,
-                            onCheckedChange = onToggleWeekend,
-                        )
-                    },
-                )
+
                 RowDivider()
                 SettingsRow(
                     icon = Icons.Rounded.Refresh,
@@ -673,6 +678,21 @@ private fun TermPickerDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         },
     )
+}
+
+@Composable
+fun AppearanceScreen(
+    mode: ThemeMode,
+    palette: ThemePalette,
+    onSetThemeMode: (ThemeMode) -> Unit,
+    onSetThemePalette: (ThemePalette) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        AppearancePanel(mode, palette, onSetThemeMode, onSetThemePalette)
+    }
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)

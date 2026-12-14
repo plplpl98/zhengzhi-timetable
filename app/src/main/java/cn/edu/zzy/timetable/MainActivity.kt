@@ -48,9 +48,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -74,7 +71,12 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.zzy.timetable.ui.components.UpdateDialog
-import cn.edu.zzy.timetable.ui.theme.glassPanel
+import cn.edu.zzy.timetable.ui.components.GlassNavigationBar
+import cn.edu.zzy.timetable.ui.screens.AppearanceScreen
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import cn.edu.zzy.timetable.ui.screens.ExamsScreen
 import cn.edu.zzy.timetable.ui.screens.LifeScreen
 import cn.edu.zzy.timetable.ui.screens.LoginScreen
@@ -236,6 +238,11 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val tabState = rememberSaveableStateHolder()
+    var appearanceOpen by rememberSaveable { mutableStateOf(false) }
+    val showAppearance = state.loggedIn && !state.binding && state.tab == MainTab.SETTINGS && appearanceOpen
+    LaunchedEffect(state.loggedIn, state.tab) {
+        if (!state.loggedIn || state.tab != MainTab.SETTINGS) appearanceOpen = false
+    }
 
     LaunchedEffect(state.loggedIn, state.message?.id) {
         val message = state.message
@@ -260,9 +267,10 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
         }
     }
 
-    BackHandler(enabled = state.loggedIn && state.tab != MainTab.TIMETABLE) {
+    BackHandler(enabled = state.loggedIn && !showAppearance && state.tab != MainTab.TIMETABLE) {
         viewModel.navigate(MainTab.TIMETABLE)
     }
+    BackHandler(enabled = showAppearance) { appearanceOpen = false }
     BackHandler(enabled = state.binding) {
         viewModel.cancelBinding()
     }
@@ -288,10 +296,16 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
                     containerColor = MaterialTheme.colorScheme.background,
                     topBar = {
                         TopAppBar(
+                            navigationIcon = {
+                                if (showAppearance) IconButton(onClick = { appearanceOpen = false }) {
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回我的")
+                                }
+                            },
                             title = {
                                 Column {
                                     Text(
-                                        text = MainDestination.entries.firstOrNull { it.tab == state.tab }?.title ?: "郑职课表",
+                                        text = if (showAppearance) "外观" else
+                                            MainDestination.entries.firstOrNull { it.tab == state.tab }?.title ?: "郑职课表",
                                         style = MaterialTheme.typography.titleLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -342,32 +356,14 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
                         )
                     },
                     bottomBar = {
-                        if (!useRail) {
-                            val colors = MaterialTheme.colorScheme
-                            val itemColors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = colors.onPrimaryContainer,
-                                selectedTextColor = colors.onSurface,
-                                indicatorColor = colors.primaryContainer,
-                                unselectedIconColor = colors.onSurfaceVariant,
-                                unselectedTextColor = colors.onSurfaceVariant,
+                        if (!useRail && !showAppearance) {
+                            val destinations = MainDestination.entries
+                            GlassNavigationBar(
+                                labels = destinations.map { it.label },
+                                icons = destinations.map { it.icon },
+                                selectedIndex = destinations.indexOfFirst { it.tab == state.tab }.coerceAtLeast(0),
+                                onSelect = { viewModel.navigate(destinations[it].tab) },
                             )
-                            NavigationBar(modifier = Modifier.glassPanel(), containerColor = androidx.compose.ui.graphics.Color.Transparent) {
-                                MainDestination.entries.forEach { destination ->
-                                    NavigationBarItem(
-                                        selected = state.tab == destination.tab,
-                                        onClick = { viewModel.navigate(destination.tab) },
-                                        icon = { Icon(destination.icon, contentDescription = null) },
-                                        label = {
-                                            Text(
-                                                text = destination.label,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        colors = itemColors,
-                                    )
-                                }
-                            }
                         }
                     },
                     snackbarHost = {
@@ -386,7 +382,7 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
                     },
                 ) { padding ->
                     Row(Modifier.padding(padding).fillMaxSize()) {
-                        if (useRail) {
+                        if (useRail && !showAppearance) {
                             NavigationRail(
                                 modifier = Modifier.fillMaxHeight(),
                                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -409,7 +405,9 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
                         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
                             val contentWidth = if (state.tab == MainTab.TIMETABLE) 1080.dp else 680.dp
                             Box(Modifier.widthIn(max = contentWidth).fillMaxSize()) {
-                                tabState.SaveableStateProvider(state.tab.name) {
+                                if (showAppearance) {
+                                    AppearanceScreen(state.themeMode, state.themePalette, viewModel::setThemeMode, viewModel::setThemePalette)
+                                } else tabState.SaveableStateProvider(state.tab.name) {
                                         when (state.tab) {
                                             MainTab.TIMETABLE -> TimetableScreen(
                                                 state = state,
@@ -463,8 +461,7 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
                                                 onSaveClassTimes = viewModel::saveClassTimes,
                                                 onSaveWeeks = viewModel::saveWeeksInTerm,
                                                 onRestoreCourse = viewModel::restoreCourse,
-                                                onSetThemeMode = viewModel::setThemeMode,
-                                                onSetThemePalette = viewModel::setThemePalette,
+                                                onOpenAppearance = { appearanceOpen = true },
                                             )
                                         }
                                 }
