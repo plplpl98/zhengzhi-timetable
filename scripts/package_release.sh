@@ -67,7 +67,7 @@ source_paths=(
   app/build.gradle.kts app/proguard-rules.pro
   CONTRIBUTING.md SECURITY.md CHANGELOG.md .github/workflows/android.yml
   .github/pull_request_template.md .github/ISSUE_TEMPLATE/bug_report.yml
-  docs/release.md docs/update.json.example docs/design-system.md
+  docs/release.md update.json docs/update.json.example docs/design-system.md
   docs/media/logo.png docs/media/social-preview.png docs/media/timetable.png
   docs/media/dark.png docs/media/landscape.png docs/media/demo.gif scripts/package_release.sh
 )

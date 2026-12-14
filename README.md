@@ -1,21 +1,23 @@
-<img src="docs/media/logo.png" alt="郑职课表应用图标" width="72" />
-
 # 郑职课表
 
-面向郑州职业技术学院（及同类正方教务部署）的 Android 课表应用。打开即看本周安排，支持添加自己的课程和考试，有需要时再连接教务。由 Kotlin、Jetpack Compose 和 Material 3 构建。
+郑州职业技术学院非官方 Android 课表工具。支持教务同步，也可跳过登录，在本机手动管理课表。
 
-[下载 APK](https://github.com/plplpl98/zhengzhi-timetable/releases) · [从源码构建](#构建) · [参与贡献](CONTRIBUTING.md)
+[下载正式版](https://github.com/plplpl98/zhengzhi-timetable/releases/latest) · [更新记录](CHANGELOG.md) · [参与贡献](CONTRIBUTING.md)
 
-- 登录 `https://jw.zzy.edu.cn`（正方 ZFSOFT N4 教务系统），自动同步当前学期课表
-- 支持学期切换、周次切换、周末显示、开学日期校准、课程详情
-- 课表滑动翻周 + 日视图，当前课程高亮，可自定义作息时间（默认 10 节）/ 学期总周数
-- 周课表优先展示课名和教室；同一时段撞课可点开选择课程详情
-- 点周课表空白格可按当前周、星期和节次添加本地课程；也可从工具栏添加。隐藏的教务课程可恢复，多学期课表分开缓存
-- 考试安排手动记录（科目、时间、考场、座位、倒计时），随时增删改
-- 桌面「今日课程」小组件，数据取自当前课表
-- 主题设置：跟随系统 / 浅色 / 深色，8 套强调色与莫奈取色（Android 12+）
-- 启动时不再自动联网刷新课表，只有还没有课表时才补一次同步，其余由手动刷新控制
-- 教务密码与会话 Cookie 使用 Android Keystore AES-256-GCM 加密，课表缓存使用 DataStore
-- 无账号云同步、无广告。课表同步与版本检查分别访问教务及更新服务。
-- 2.0 暂时隐藏学工和惠生活入口，请使用学校官方平台办理相关业务。
-- 调试充值流程时可用 `adb logcat -s IlifeApi` 查看接口诊断。分享日志前应检查服务端消息并移除账号、订单及其他个人信息
+## 功能
+
+- 周课表和日课表、课程编辑、自定义学期与上课时间。
+- 手动记录考试，导出 `.ics` 课程日历，桌面小组件显示今日课程。
+- 浅色、深色及跟随系统模式；支持内置配色及 Android 12 以上的壁纸取色。
+
+首个公开版本暂不开放学工和惠生活，请使用学校官方服务。
+
+## 安装与构建
+
+多数现代手机请选择 `arm64-v8a`；仅支持 32 位 ARM 的设备选择 `armeabi-v7a`。已安装测试发布 2.0 的用户可下载同架构 APK 手动覆盖安装。
+
+开发需要 JDK 17 或兼容版本、Android SDK Platform 35。运行 `./gradlew testDebugUnitTest lintRelease assembleDebug`（Windows 使用 `gradlew.bat`）。正式发布见 [发布指南](docs/release.md)，界面约定见 [设计文档](docs/design-system.md)。
+
+## 数据与反馈
+
+课表与设置保存在设备上；主动同步时应用连接所配置的教务服务。请勿在公开反馈中附带学号、密码、Cookie 或真实课表；安全问题见 [SECURITY.md](SECURITY.md)。
