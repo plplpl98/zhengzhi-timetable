@@ -1,5 +1,9 @@
 package cn.edu.zzy.timetable.ui.components
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +21,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -32,15 +35,16 @@ fun ExamEditorDialog(
     onDismiss: () -> Unit,
     onConfirm: (Exam) -> Unit,
 ) {
-    var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
-    var date by remember(initial) { mutableStateOf(initial?.date.orEmpty()) }
-    var startTime by remember(initial) { mutableStateOf(initial?.startTime.orEmpty()) }
-    var endTime by remember(initial) { mutableStateOf(initial?.endTime.orEmpty()) }
-    var location by remember(initial) { mutableStateOf(initial?.location.orEmpty()) }
-    var seat by remember(initial) { mutableStateOf(initial?.seat.orEmpty()) }
-    var note by remember(initial) { mutableStateOf(initial?.note.orEmpty()) }
-    var showErrors by remember { mutableStateOf(false) }
+    var name by rememberSaveable(initial) { mutableStateOf(initial?.name.orEmpty()) }
+    var date by rememberSaveable(initial) { mutableStateOf(initial?.date.orEmpty()) }
+    var startTime by rememberSaveable(initial) { mutableStateOf(initial?.startTime.orEmpty()) }
+    var endTime by rememberSaveable(initial) { mutableStateOf(initial?.endTime.orEmpty()) }
+    var location by rememberSaveable(initial) { mutableStateOf(initial?.location.orEmpty()) }
+    var seat by rememberSaveable(initial) { mutableStateOf(initial?.seat.orEmpty()) }
+    var note by rememberSaveable(initial) { mutableStateOf(initial?.note.orEmpty()) }
+    var showErrors by rememberSaveable { mutableStateOf(false) }
 
+    val context = LocalContext.current
     val parsedStart = LiveSchedule.parse(startTime.trim())
     val parsedEnd = LiveSchedule.parse(endTime.trim())
     val dateOk = date.isBlank() || runCatching { LocalDate.parse(date.trim()) }.isSuccess
@@ -86,7 +90,15 @@ fun ExamEditorDialog(
                     value = date,
                     onValueChange = { date = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("日期（yyyy-MM-dd）") },
+                    label = { Text("考试日期") },
+                    trailingIcon = {
+                        TextButton(onClick = {
+                            val selected = runCatching { LocalDate.parse(date.trim()) }.getOrDefault(LocalDate.now())
+                            DatePickerDialog(context, { _, year, month, day ->
+                                date = LocalDate.of(year, month + 1, day).toString()
+                            }, selected.year, selected.monthValue - 1, selected.dayOfMonth).show()
+                        }) { Text("选日期") }
+                    },
                     placeholder = { Text("2026-06-20") },
                     singleLine = true,
                     isError = showErrors && !dateOk,
@@ -96,15 +108,15 @@ fun ExamEditorDialog(
                     shape = RoundedCornerShape(13.dp),
                 )
                 Spacer(Modifier.height(10.dp))
-                androidx.compose.foundation.layout.Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
-                ) {
+                Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = startTime,
                         onValueChange = { startTime = it },
-                        modifier = Modifier.weight(1f),
-                        label = { Text("开始") },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("开始时间") },
+                        trailingIcon = {
+                            ExamTimePickerButton(parsedStart ?: java.time.LocalTime.of(9, 0)) { startTime = it }
+                        },
                         placeholder = { Text("09:00") },
                         singleLine = true,
                         isError = showErrors && !startOk,
@@ -116,8 +128,11 @@ fun ExamEditorDialog(
                     OutlinedTextField(
                         value = endTime,
                         onValueChange = { endTime = it },
-                        modifier = Modifier.weight(1f),
-                        label = { Text("结束") },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("结束时间") },
+                        trailingIcon = {
+                            ExamTimePickerButton(parsedEnd ?: parsedStart?.plusHours(1) ?: java.time.LocalTime.of(11, 0)) { endTime = it }
+                        },
                         placeholder = { Text("11:00") },
                         singleLine = true,
                         isError = showErrors && endError != null,
@@ -184,4 +199,21 @@ fun ExamEditorDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         },
     )
+}
+@Composable
+
+private fun ExamTimePickerButton(initial: java.time.LocalTime, onPick: (String) -> Unit) {
+
+    val context = LocalContext.current
+
+    TextButton(onClick = {
+
+        TimePickerDialog(context, { _, hour, minute ->
+
+            onPick(java.time.LocalTime.of(hour, minute).toString())
+
+        }, initial.hour, initial.minute, true).show()
+
+    }) { Text("选时间") }
+
 }

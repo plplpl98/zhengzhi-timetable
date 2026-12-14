@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 只暴露缓存目录下生成的假条 PDF，供 FileProvider 分享。 -->
+<!-- 仅分享指定缓存子目录。 -->
 <paths>
     <cache-path name="leave_slips" path="leave_slips/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

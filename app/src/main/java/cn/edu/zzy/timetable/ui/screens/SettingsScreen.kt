@@ -27,6 +27,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.runtime.saveable.rememberSaveable
+import cn.edu.zzy.timetable.ui.components.GlassNavigationBar
+import cn.edu.zzy.timetable.ui.components.courseColors
+import cn.edu.zzy.timetable.ui.theme.LocalTimetableDarkTheme
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DateRange
@@ -351,7 +357,7 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = Icons.Rounded.SystemUpdate,
                     title = "检查更新",
-                    subtitle = "从发布清单读取版本，下载交给系统浏览器",
+                    subtitle = "检查新版本，应用内下载后由系统确认安装",
                     onClick = if (!state.updateChecking) onCheckUpdates else null,
                     enabled = !state.updateChecking,
                     trailing = {
@@ -691,7 +697,43 @@ fun AppearanceScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        AppearancePreview()
         AppearancePanel(mode, palette, onSetThemeMode, onSetThemePalette)
+    }
+}
+
+@Composable
+private fun AppearancePreview() {
+    val colors = MaterialTheme.colorScheme
+    val course = courseColors("示例课程", LocalTimetableDarkTheme.current)
+    var tab by rememberSaveable { mutableStateOf(0) }
+    Surface(shape = RoundedCornerShape(24.dp), color = colors.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("实时预览", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(shape = RoundedCornerShape(12.dp), color = colors.primary, contentColor = colors.onPrimary) {
+                    Text("今天", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge)
+                }
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = course.container,
+                    contentColor = course.content,
+                ) {
+                    Text("示例课程", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            GlassNavigationBar(
+                labels = listOf("课表", "考试", "我的"),
+                icons = listOf(Icons.Rounded.CalendarMonth, Icons.Rounded.Event, Icons.Rounded.Person),
+                selectedIndex = tab,
+                onSelect = { tab = it },
+                insetAware = false,
+            )
+        }
     }
 }
 

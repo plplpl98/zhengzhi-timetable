@@ -106,10 +106,11 @@ fun TimetableGrid(
     val timeColumnWidth = (44 * fontScale).dp
     val dates = remember(startDate, week, today) { TermCalendar.weekDates(startDate, week) }
     val todayColumn = dates.indexOf(today) + 1
-    val lineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val colors = MaterialTheme.colorScheme
+    val lineColor = colors.outlineVariant.copy(alpha = 0.45f)
 
     Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().background(colors.surfaceContainerLow)) {
             Box(Modifier.width(timeColumnWidth).height(50.dp), contentAlignment = Alignment.Center) {
                 Text("节次", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -229,8 +230,8 @@ private fun SectionRail(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val groupTint = colors.surfaceContainerLow
-    Column(modifier) {
+    val groupTint = androidx.compose.ui.graphics.lerp(colors.surfaceContainerLow, colors.primaryContainer, 0.25f)
+    Column(modifier.background(colors.surfaceContainerLowest)) {
         for (section in 1..sections) {
             Column(
                 Modifier
@@ -282,7 +283,7 @@ private fun DayColumn(
     val blocks = remember(courses) { layoutDay(courses) }
     val freeSections = remember(blocks, maxSection) { emptySections(blocks, maxSection) }
     val colors = MaterialTheme.colorScheme
-    val todayTint = colors.primary.copy(alpha = if (dark) 0.09f else 0.05f)
+    val todayTint = colors.primary.copy(alpha = if (dark) 0.16f else 0.09f)
     val groupTint = colors.surfaceContainerLow
     Box(modifier) {
         Canvas(Modifier.fillMaxSize()) {

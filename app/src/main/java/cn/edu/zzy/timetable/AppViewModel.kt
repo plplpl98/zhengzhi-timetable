@@ -1,6 +1,8 @@
 package cn.edu.zzy.timetable
 
 import android.app.Application
+import android.provider.Settings
+import cn.edu.zzy.timetable.net.UpdateInstaller
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -36,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -75,6 +78,9 @@ data class MainUiState(
     val message: UiMessage? = null,
     val tab: MainTab = MainTab.TIMETABLE,
     val updateChecking: Boolean = false,
+    val updateDownloading: Boolean = false,
+    val updateProgress: Int? = null,
+    val updateInstallMessage: String? = null,
     val updateAvailable: UpdateInfo? = null,
     val updateDialogVisible: Boolean = false,
     /** 惠生活798 页面状态。 */
@@ -1466,7 +1472,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkForUpdates(manual: Boolean = true) {
-        if (_state.value.updateChecking) return
+        if (_state.value.updateChecking || _state.value.updateDownloading) return
         val url = BuildConfig.UPDATE_MANIFEST_URL
         if (url.isBlank()) {
             if (manual) {
@@ -1486,11 +1492,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val alreadySkipped = !manual && info.latestVersionCode == skippedUpdateVersion
                     _state.value = _state.value.copy(
                         updateAvailable = info,
+                        updateInstallMessage = null,
                         updateDialogVisible = !alreadySkipped,
                     )
                 }
 
                 UpdateResult.UpToDate -> {
+                    _state.update { it.copy(updateAvailable = null, updateDialogVisible = false, updateInstallMessage = null) }
                     if (manual) {
                         _state.value = _state.value.copy(
                             message = UiMessage(text = "已是最新版本 ${BuildConfig.VERSION_NAME}"),
@@ -1512,7 +1520,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissUpdate() {
         val info = _state.value.updateAvailable ?: return
-        if (info.force) return
+        if (info.force || _state.value.updateDownloading) return
         skippedUpdateVersion = info.latestVersionCode
         _state.value = _state.value.copy(updateDialogVisible = false)
         viewModelScope.launch { repository.preferences.saveSkippedUpdate(info.latestVersionCode) }
@@ -1520,7 +1528,53 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadUpdate() {
         val info = _state.value.updateAvailable ?: return
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl))
+        if (_state.value.updateDownloading) return
+        if (!UpdateInstaller.isOfficialApk(info.downloadUrl)) {
+            openUpdateLink(info)
+            return
+        }
+        val context = getApplication<Application>()
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            val settings = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val opened = runCatching { context.startActivity(settings) }.isSuccess
+            _state.value = _state.value.copy(updateInstallMessage = if (opened) {
+                "请允许从本应用安装，然后返回再次点击下载并安装。"
+            } else "无法打开安装授权设置，请在系统设置中手动授权。")
+            return
+        }
+        _state.value = _state.value.copy(updateDownloading = true, updateProgress = null, updateInstallMessage = null)
+        viewModelScope.launch {
+            try {
+                val install = withContext(Dispatchers.IO) {
+                    UpdateInstaller.prepare(context, info) { percent ->
+                        _state.update { it.copy(updateProgress = percent) }
+                    }
+                }
+                context.startActivity(install)
+                _state.value = _state.value.copy(updateDialogVisible = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.value = _state.value.copy(updateInstallMessage = "下载、校验或安装启动失败，请重试，或使用浏览器下载。")
+            } finally {
+                _state.value = _state.value.copy(updateDownloading = false, updateProgress = null)
+            }
+        }
+    }
+
+    fun openUpdateLink() {
+        _state.value.updateAvailable?.let { openUpdateLink(it) }
+    }
+
+    private fun openUpdateLink(info: cn.edu.zzy.timetable.data.UpdateInfo) {
+        if (_state.value.updateDownloading) return
+        val address = Uri.parse(info.downloadUrl)
+        if (address.scheme != "https" || address.host.isNullOrBlank()) {
+            _state.value = _state.value.copy(updateInstallMessage = "更新链接无效，需要 HTTPS 下载地址。")
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW, address)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val launched = runCatching { getApplication<Application>().startActivity(intent) }.isSuccess
         if (launched) {

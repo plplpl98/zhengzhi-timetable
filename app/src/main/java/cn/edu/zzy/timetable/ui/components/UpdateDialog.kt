@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,13 +30,17 @@ import cn.edu.zzy.timetable.data.UpdateInfo
 fun UpdateDialog(
     info: UpdateInfo,
     onDownload: () -> Unit,
+    onOpenLink: () -> Unit,
+    downloading: Boolean,
+    progress: Int?,
+    installMessage: String?,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
-        onDismissRequest = { if (!info.force) onDismiss() },
+        onDismissRequest = { if (!info.force && !downloading) onDismiss() },
         properties = DialogProperties(
-            dismissOnBackPress = !info.force,
-            dismissOnClickOutside = !info.force,
+            dismissOnBackPress = !info.force && !downloading,
+            dismissOnClickOutside = !info.force && !downloading,
         ),
         icon = {
             Icon(
@@ -66,6 +71,16 @@ fun UpdateDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (downloading) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(progress?.let { "正在下载：$it%" } ?: "正在连接下载源…")
+                    if (progress == null) LinearProgressIndicator()
+                    else LinearProgressIndicator(progress = { progress / 100f })
+                }
+                if (installMessage != null) {
+                    Text(installMessage, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = onOpenLink, enabled = !downloading) { Text("浏览器下载") }
+                }
                 if (info.releaseNotes.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))
                     Text(
@@ -79,15 +94,15 @@ fun UpdateDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDownload) {
-                Text(if (info.force) "立即下载" else "去下载")
+            TextButton(onClick = onDownload, enabled = !downloading) {
+                Text("下载并安装")
             }
         },
         dismissButton = if (info.force) {
             null
         } else {
             {
-                TextButton(onClick = onDismiss) { Text("稍后") }
+                TextButton(onClick = onDismiss, enabled = !downloading) { Text("稍后") }
             }
         },
     )

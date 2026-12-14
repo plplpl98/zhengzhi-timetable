@@ -36,6 +36,7 @@ internal fun GlassNavigationBar(
     icons: List<ImageVector>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
+    insetAware: Boolean = true,
 ) {
     val shape = RoundedCornerShape(28.dp)
     val colors = MaterialTheme.colorScheme
@@ -50,7 +51,9 @@ internal fun GlassNavigationBar(
 
     Box(
         Modifier.fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .then(if (insetAware) Modifier.windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+            ) else Modifier)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -76,17 +79,14 @@ internal fun GlassNavigationBar(
         ) {
             val slot = maxWidth / labels.size
             val position = selectedPosition.coerceIn(0f, labels.lastIndex.toFloat())
-            // Material 3 places the icon indicator above the label; match that centerline.
-            Box(
-                Modifier.offset(x = slot * position, y = 9.dp)
-                    .width(slot).height(34.dp),
-                contentAlignment = Alignment.Center,
-            ) {
+            Box(Modifier.matchParentSize()) {
                 Box(
-                    Modifier.widthIn(max = 76.dp).fillMaxWidth(0.77f).fillMaxHeight()
+                    Modifier.offset(x = slot * position)
+                        .width(slot).fillMaxHeight()
+                        .padding(horizontal = 3.dp, vertical = 4.dp)
                         .glassPanel(CircleShape)
                         .background(
-                            Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.28f), colors.primary.copy(alpha = 0.08f))),
+                            Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.32f), colors.primary.copy(alpha = 0.12f))),
                             CircleShape,
                         ),
                 )

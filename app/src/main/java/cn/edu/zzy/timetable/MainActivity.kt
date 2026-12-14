@@ -475,6 +475,10 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
                 UpdateDialog(
                     info = state.updateAvailable!!,
                     onDownload = viewModel::downloadUpdate,
+                    onOpenLink = viewModel::openUpdateLink,
+                    downloading = state.updateDownloading,
+                    progress = state.updateProgress,
+                    installMessage = state.updateInstallMessage,
                     onDismiss = viewModel::dismissUpdate,
                 )
             }

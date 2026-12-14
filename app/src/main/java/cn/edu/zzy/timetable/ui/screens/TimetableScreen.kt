@@ -203,9 +203,9 @@ fun TimetableScreen(
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ) {
                         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            Text(status, style = MaterialTheme.typography.labelLarge)
+                            Text(status, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (ongoing != null && nextLabel != null) {
-                                Text(nextLabel, style = MaterialTheme.typography.bodySmall)
+                                Text(nextLabel, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
