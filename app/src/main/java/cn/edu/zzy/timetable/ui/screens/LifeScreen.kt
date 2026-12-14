@@ -223,7 +223,7 @@ private fun LifeLogin(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "登录后可查看校园卡余额、洗衣设备并进入充值。账号信息只保存在本机。",
+                        text = "登录后可查看校园卡余额、洗衣设备并进入充值。",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onTertiaryContainer.copy(alpha = 0.8f),
                     )
@@ -362,14 +362,6 @@ private fun LifeLogin(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = "登录请求只发送到 i.ilife798.com；token 使用 Android Keystore 加密后保存在本机，不会上传到其它服务器。",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.onSurfaceVariant.copy(alpha = 0.75f),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 
@@ -408,7 +400,7 @@ private fun LifeContent(
                 if (forgetDialog) {
                     AlertDialog(
                         onDismissRequest = { forgetDialog = false },
-                        title = { Text("清除本机设备记录？") },
+                        title = { Text("清除设备记录？") },
                         text = { Text("请先确认设备已结束使用。清除记录不会停止设备或结束计费。") },
                         confirmButton = {
                             TextButton(
@@ -437,7 +429,7 @@ private fun LifeContent(
                         TextButton(
                             onClick = { forgetDialog = true },
                             enabled = life.deviceBusyId.isBlank(),
-                        ) { Text("清除本机记录") }
+                        ) { Text("清除记录") }
                     }
                 }
             }

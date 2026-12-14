@@ -4,7 +4,7 @@ import androidx.compose.ui.graphics.Color
 import cn.edu.zzy.timetable.data.ThemePalette
 
 // 深蓝墨色主色 + 青绿辅助，低饱和纸张背景，避免“教务系统风”。
-val AppPrimary = Color(0xFF315BD8)
+val AppPrimary = Color(0xFF2257C7)
 val AppOnPrimary = Color(0xFFFFFFFF)
 val AppPrimaryContainer = Color(0xFFDCE4FF)
 val AppOnPrimaryContainer = Color(0xFF0A1B4D)
@@ -182,30 +182,32 @@ fun accentFor(palette: ThemePalette): AccentSet = when (palette) {
         darkOnTertiaryContainer = Color(0xFFF3E2A6),
     )
 
-    ThemePalette.VIOLET -> AccentSet(
-        lightPrimary = Color(0xFF6750A4),
+    ThemePalette.INK -> AccentSet(
+        lightPrimary = Color(0xFF000000),
         lightOnPrimary = Color(0xFFFFFFFF),
-        lightPrimaryContainer = Color(0xFFE9DDFF),
-        lightOnPrimaryContainer = Color(0xFF21005D),
-        lightSecondary = Color(0xFF625B71),
+        lightPrimaryContainer = Color(0xFFE4E4E4),
+        lightOnPrimaryContainer = Color(0xFF0A0A0A),
+        lightSecondary = Color(0xFF444444),
         lightOnSecondary = Color(0xFFFFFFFF),
-        lightSecondaryContainer = Color(0xFFE8DEF8),
-        lightOnSecondaryContainer = Color(0xFF1D192B),
-        lightTertiary = Color(0xFF7D5260),
+        lightSecondaryContainer = Color(0xFFE8E8E8),
+        lightOnSecondaryContainer = Color(0xFF1A1A1A),
+        lightTertiary = Color(0xFF666666),
         lightOnTertiary = Color(0xFFFFFFFF),
-        lightTertiaryContainer = Color(0xFFFFD8E4),
-        lightOnTertiaryContainer = Color(0xFF31111D),
-        darkPrimary = Color(0xFFCFBCFF),
-        darkOnPrimary = Color(0xFF381E72),
-        darkPrimaryContainer = Color(0xFF4F378B),
-        darkOnPrimaryContainer = Color(0xFFE9DDFF),
-        darkSecondary = Color(0xFFCCC2DC),
-        darkOnSecondary = Color(0xFF332D41),
-        darkSecondaryContainer = Color(0xFF4A4458),
-        darkOnSecondaryContainer = Color(0xFFE8DEF8),
-        darkTertiary = Color(0xFFEFB8C8),
-        darkOnTertiary = Color(0xFF492532),
-        darkTertiaryContainer = Color(0xFF633B48),
-        darkOnTertiaryContainer = Color(0xFFFFD8E4),
+        lightTertiaryContainer = Color(0xFFEFEFEF),
+        lightOnTertiaryContainer = Color(0xFF1F1F1F),
+        darkPrimary = Color(0xFFFFFFFF),
+        darkOnPrimary = Color(0xFF000000),
+        darkPrimaryContainer = Color(0xFF2A2A2A),
+        darkOnPrimaryContainer = Color(0xFFF2F2F2),
+        darkSecondary = Color(0xFFCFCFCF),
+        darkOnSecondary = Color(0xFF111111),
+        darkSecondaryContainer = Color(0xFF262626),
+        darkOnSecondaryContainer = Color(0xFFEDEDED),
+        darkTertiary = Color(0xFFB0B0B0),
+        darkOnTertiary = Color(0xFF111111),
+        darkTertiaryContainer = Color(0xFF1F1F1F),
+        darkOnTertiaryContainer = Color(0xFFE0E0E0),
     )
+
+    ThemePalette.DYNAMIC -> accentFor(ThemePalette.INDIGO)
 }

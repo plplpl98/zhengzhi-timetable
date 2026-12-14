@@ -1,6 +1,6 @@
 package cn.edu.zzy.timetable.data.affairs
 
-/** 学工平台在本机保存的登录痕迹：只记账号与姓名，密码不落盘。 */
+/** 学工平台在本机保存的账号资料。 */
 data class AffairsStored(
     val account: String = "",
     val studentName: String = "",
@@ -10,6 +10,7 @@ data class AffairsStored(
 data class AffairsUiState(
     /** 上次登录过的学号，用于预填。 */
     val storedAccount: String = "",
+    val storedPassword: String = "",
     val studentName: String = "",
     val loggedIn: Boolean = false,
     val loggingIn: Boolean = false,

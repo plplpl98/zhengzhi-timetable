@@ -10,7 +10,9 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.interfaces.RSAPublicKey
@@ -32,13 +34,20 @@ class ZfAuthException(message: String) : Exception(message)
 class ZfClient(rawBaseUrl: String, initialCookie: String? = null) {
 
     val baseUrl: String = normalizeBaseUrl(rawBaseUrl)
-    private val cookieJar = SimpleCookieJar(initialCookie)
+    private val origin = baseUrl.toHttpUrlOrNull()!!
+    private val cookieJar = SchoolCookieJar(origin, initialCookie)
     private var prefix: String? = null
 
     private val client = OkHttpClient.Builder()
         .cookieJar(cookieJar)
         .followRedirects(true)
-        .followSslRedirects(true)
+        .followSslRedirects(false)
+        .addNetworkInterceptor { chain ->
+            if (!sameOrigin(origin, chain.request().url)) {
+                throw IOException("教务请求离开了配置的 HTTPS 来源")
+            }
+            chain.proceed(chain.request())
+        }
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .callTimeout(35, TimeUnit.SECONDS)
@@ -209,6 +218,7 @@ class ZfClient(rawBaseUrl: String, initialCookie: String? = null) {
             }
             lastBody = response.body
             lastCode = response.code
+            if (response.code == 401) throw ZfAuthException("登录状态已过期，请重新认证")
             if (response.code !in 200..299) continue
             if (looksLikeLoginPage(response.body)) {
                 throw ZfAuthException("登录状态已过期，请重新登录")
@@ -216,15 +226,7 @@ class ZfClient(rawBaseUrl: String, initialCookie: String? = null) {
             if (!response.body.trimStart().startsWith("{")) continue
 
             val root = runCatching { JSONObject(response.body) }.getOrNull() ?: continue
-            if (!root.has("kbList") && !root.has("xsxx")) continue
-
-            val list = root.optJSONArray("kbList")
-            val courses = mutableListOf<Course>()
-            if (list != null) {
-                for (i in 0 until list.length()) {
-                    list.optJSONObject(i)?.let(CourseParser::fromJson)?.let(courses::add)
-                }
-            }
+            val courses = parseTimetableCourses(root) ?: continue
             val xsxx = root.optJSONObject("xsxx")
             val studentName = xsxx?.optString("XM")
                 ?.takeUnless { it.isBlank() || it == "null" }
@@ -318,8 +320,8 @@ class ZfClient(rawBaseUrl: String, initialCookie: String? = null) {
                 text = "https://$text"
             }
             val url = text.toHttpUrlOrNull() ?: throw ZfException("教务系统地址格式不正确")
-            if (url.scheme != "https" && url.scheme != "http") {
-                throw ZfException("仅支持 http/https 地址")
+            if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty()) {
+                throw ZfException("教务系统地址必须使用 HTTPS，且不能包含登录信息")
             }
             return url.newBuilder()
                 .encodedPath("/")
@@ -332,12 +334,19 @@ class ZfClient(rawBaseUrl: String, initialCookie: String? = null) {
     }
 }
 
+internal fun parseTimetableCourses(root: JSONObject): List<Course>? {
+    val courses = root.optJSONArray("kbList") ?: return null
+    return (0 until courses.length()).map { index ->
+        val record = courses.optJSONObject(index) ?: return null
+        CourseParser.fromJson(record) ?: return null
+    }
+}
+
 internal fun loginSucceeded(finalUrl: String, body: String): Boolean {
     if (body.contains("login_slogin") || body.contains("csrftoken")) return false
     if (finalUrl.contains("index_initMenu") || finalUrl.contains("xtgl/index")) return true
     if (body.contains("index_initMenu") || body.contains("initMenu")) return true
-    // 有些部署成功后返回普通首页，不含登录页痕迹。保留宽松兜底。
-    return finalUrl.isNotBlank()
+    return false
 }
 
 internal fun extractLoginError(body: String): String {
@@ -357,52 +366,46 @@ internal fun extractLoginError(body: String): String {
     return "登录未通过，请检查学号和密码。若密码正确仍失败，可能学校启用了统一认证或额外验证。"
 }
 
-/** 只保存 name=value 的极小 Cookie 罐，够正方会话使用。 */
-private class SimpleCookieJar(initialCookie: String?) : CookieJar {
+private fun sameOrigin(expected: HttpUrl, actual: HttpUrl): Boolean =
+    expected.scheme == actual.scheme && expected.host == actual.host && expected.port == actual.port
 
-    private val store = LinkedHashMap<String, String>()
+internal class SchoolCookieJar(private val origin: HttpUrl, initialCookie: String?) : CookieJar {
+    private val store = mutableListOf<Cookie>()
 
     init {
-        initialCookie?.split(';')?.forEach { part ->
-            val item = part.trim()
-            val eq = item.indexOf('=')
-            if (eq > 0) {
-                val name = item.substring(0, eq).trim()
-                val value = item.substring(eq + 1).trim()
-                if (name.isNotBlank() && value.isNotBlank() && value != "deleted") {
-                    store[name] = value
-                }
-            }
+        // Legacy name=value snapshots lack security attributes and require reauthentication.
+        val snapshot = runCatching { JSONArray(initialCookie.orEmpty()) }.getOrNull()
+        if (snapshot != null) {
+            saveFromResponse(origin, (0 until snapshot.length()).mapNotNull { index ->
+                Cookie.parse(origin, snapshot.optString(index))
+            })
         }
     }
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (!sameOrigin(origin, url)) return
         synchronized(store) {
+            val now = System.currentTimeMillis()
+            store.removeAll { it.expiresAt <= now }
             cookies.forEach { cookie ->
-                if (cookie.value.isNotBlank() && cookie.value != "deleted") {
-                    store[cookie.name] = cookie.value
-                } else {
-                    store.remove(cookie.name)
+                store.removeAll {
+                    it.name == cookie.name && it.domain == cookie.domain && it.path == cookie.path
                 }
+                if (cookie.expiresAt > now && cookie.value != "deleted") store.add(cookie)
             }
         }
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        val snapshot = synchronized(store) { store.toMap() }
-        return snapshot.mapNotNull { (name, value) ->
-            runCatching {
-                Cookie.Builder()
-                    .name(name)
-                    .value(value)
-                    .domain(url.host)
-                    .path("/")
-                    .build()
-            }.getOrNull()
+        if (!sameOrigin(origin, url)) return emptyList()
+        return synchronized(store) {
+            val now = System.currentTimeMillis()
+            store.filter { it.expiresAt > now && it.matches(url) }.sortedByDescending { it.path.length }
         }
     }
 
     fun header(): String = synchronized(store) {
-        store.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        JSONArray(store.filter { it.expiresAt > System.currentTimeMillis() }.map(Cookie::toString))
+            .takeIf { it.length() > 0 }?.toString().orEmpty()
     }
 }

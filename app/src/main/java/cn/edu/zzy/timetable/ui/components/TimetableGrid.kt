@@ -4,7 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import cn.edu.zzy.timetable.ui.theme.LocalTimetableDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,22 +94,25 @@ fun TimetableGrid(
     onEmptySlotClick: (CourseSlot) -> Unit,
     today: LocalDate = LocalDate.now(),
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalTimetableDarkTheme.current
     val dayCourses = remember(courses) { courses.groupBy { it.day } }
     val days = if (showWeekend || 6 in dayCourses || 7 in dayCourses) 1..7 else 1..5
     val maxSection = remember(classTimes.size, courses) {
         maxOf(classTimes.size, courses.maxOfOrNull { it.endSection } ?: 0)
     }
-    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val cellHeight = (52 * fontScale).dp
-    val timeColumnWidth = (38 * fontScale).dp
+    val density = LocalDensity.current
+    val fontScale = density.fontScale.coerceAtLeast(1f)
+    val cellHeight = density.snappedSectionHeight()
+    val timeColumnWidth = (44 * fontScale).dp
     val dates = remember(startDate, week, today) { TermCalendar.weekDates(startDate, week) }
     val todayColumn = dates.indexOf(today) + 1
     val lineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
 
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth()) {
-            Spacer(Modifier.width(timeColumnWidth))
+            Box(Modifier.width(timeColumnWidth).height(50.dp), contentAlignment = Alignment.Center) {
+                Text("节次", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             days.forEach { day ->
                 DayHeader(
                     day = day,
@@ -243,15 +246,18 @@ private fun SectionRail(
                     fontWeight = FontWeight.Bold,
                     color = colors.onSurfaceVariant.copy(alpha = 0.85f),
                 )
-                Text(
-                    text = classTimes.getOrNull(section - 1)?.start.orEmpty(),
-                    fontSize = 9.sp,
-                    lineHeight = 11.sp,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    textAlign = TextAlign.Center,
-                )
+                val time = classTimes.getOrNull(section - 1)
+                listOfNotNull(time?.start, time?.end).forEach { label ->
+                    Text(
+                        text = label,
+                        fontSize = 9.sp,
+                        lineHeight = 11.sp,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }
@@ -400,6 +406,10 @@ private fun DayColumn(
         }
     }
 }
+
+// Round once so stacking single rows and placing multi-row blocks use the same pixel grid.
+internal fun androidx.compose.ui.unit.Density.snappedSectionHeight() =
+    (52 * fontScale.coerceAtLeast(1f)).dp.roundToPx().toDp()
 
 private fun isShadedSection(section: Int): Boolean = (section - 1) / 2 % 2 == 1
 

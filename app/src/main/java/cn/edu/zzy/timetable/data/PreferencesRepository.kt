@@ -188,10 +188,32 @@ class PreferencesRepository(context: Context) {
         it[Keys.AFFAIRS_LAST_SYNC] = stored.lastSyncAt
     }
 
+    suspend fun saveAffairsLogin(stored: AffairsStored, password: String, cookies: String) = edit {
+        it[Keys.AFFAIRS_ACCOUNT] = stored.account
+        it[Keys.AFFAIRS_NAME] = stored.studentName
+        it[Keys.AFFAIRS_LAST_SYNC] = stored.lastSyncAt
+        if (password.isEmpty()) it.remove(Keys.AFFAIRS_PASSWORD)
+        else it[Keys.AFFAIRS_PASSWORD] = secureStore.encrypt(password)
+        if (cookies.isBlank()) it.remove(Keys.AFFAIRS_COOKIES)
+        else it[Keys.AFFAIRS_COOKIES] = secureStore.encrypt(cookies)
+    }
+
+    suspend fun loadAffairsPassword(): String = withContext(Dispatchers.IO) {
+        val prefs = try {
+            appContext.appDataStore.data.first()
+        } catch (_: IOException) {
+            emptyPreferences()
+        }
+        secureStore.decrypt(prefs[Keys.AFFAIRS_PASSWORD].orEmpty()).orEmpty()
+    }
+
+    suspend fun clearAffairsPassword() = edit { it.remove(Keys.AFFAIRS_PASSWORD) }
+
     suspend fun clearAffairs() = edit {
         it.remove(Keys.AFFAIRS_ACCOUNT)
         it.remove(Keys.AFFAIRS_NAME)
         it.remove(Keys.AFFAIRS_LAST_SYNC)
+        it.remove(Keys.AFFAIRS_PASSWORD)
         it.remove(Keys.AFFAIRS_COOKIES)
     }
 
@@ -335,6 +357,7 @@ class PreferencesRepository(context: Context) {
         val AFFAIRS_NAME = stringPreferencesKey("affairs_name")
         val AFFAIRS_LAST_SYNC = longPreferencesKey("affairs_last_sync")
         val AFFAIRS_COOKIES = stringPreferencesKey("affairs_cookies_encrypted")
+        val AFFAIRS_PASSWORD = stringPreferencesKey("affairs_password_encrypted")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_PALETTE = stringPreferencesKey("theme_palette")
     }

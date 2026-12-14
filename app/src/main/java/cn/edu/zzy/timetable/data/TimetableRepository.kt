@@ -5,6 +5,7 @@ import cn.edu.zzy.timetable.net.ZfAuthException
 import cn.edu.zzy.timetable.net.ZfClient
 import cn.edu.zzy.timetable.net.ZfException
 import cn.edu.zzy.timetable.widget.TodayWidgetProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -92,6 +93,10 @@ class TimetableRepository(context: Context) {
                 timetable = client.fetchTimetable(year, term)
                     .withStartDatePreserving(year, term, prior)
                     .mergeCustoms(prior)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ZfAuthException) {
+                throw e
             } catch (e: Exception) {
                 warning = "登录成功，但课表获取失败：${e.message ?: "请稍后重试"}"
             }
@@ -134,6 +139,8 @@ class TimetableRepository(context: Context) {
             }
         } catch (e: ZfException) {
             SignInOutcome.Failed(e.message.orEmpty())
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             SignInOutcome.Failed("登录失败：${e.message ?: "网络不可用"}")
         }
@@ -167,7 +174,7 @@ class TimetableRepository(context: Context) {
         try {
             var timetable: Timetable? = null
 
-            if (stored.sessionCookie.isNotBlank()) {
+            if (client.sessionCookie.isNotBlank()) {
                 timetable = try {
                     client.fetchTimetable(year, term)
                 } catch (_: ZfAuthException) {
@@ -216,6 +223,8 @@ class TimetableRepository(context: Context) {
             SyncOutcome.Failed(e.message ?: "登录已过期，请重新登录")
         } catch (e: ZfException) {
             SyncOutcome.Failed(e.message ?: "同步失败")
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             SyncOutcome.Failed("同步失败：${e.message ?: "网络不可用"}")
         }
@@ -307,7 +316,10 @@ class TimetableRepository(context: Context) {
         return next
     }
 
-    suspend fun logout() = preferences.clearAll()
+    suspend fun logout() {
+        preferences.clearAll()
+        TodayWidgetProvider.update(appContext)
+    }
 
     private fun Timetable.withStartDatePreserving(
         year: Int,
@@ -315,6 +327,7 @@ class TimetableRepository(context: Context) {
         previous: Timetable?,
     ): Timetable {
         val start = TermCalendar.startDateFor(year, term, previous)
-        return copy(startDate = start.toString())
+        val weeks = previous?.takeIf { it.year == year && it.term == term }?.weeksInTerm
+        return copy(startDate = start.toString(), weeksInTerm = weeks ?: weeksInTerm)
     }
 }

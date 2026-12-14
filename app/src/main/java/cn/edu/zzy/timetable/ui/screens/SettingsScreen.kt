@@ -1,5 +1,9 @@
 package cn.edu.zzy.timetable.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +18,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,17 +28,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Weekend
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +48,7 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -58,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,11 +71,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.edu.zzy.timetable.BuildConfig
 import cn.edu.zzy.timetable.MainUiState
+import cn.edu.zzy.timetable.data.CalendarExport
 import cn.edu.zzy.timetable.data.ClassTimeDefaults
 import cn.edu.zzy.timetable.data.Course
 import cn.edu.zzy.timetable.data.LiveSchedule
@@ -82,6 +91,11 @@ import cn.edu.zzy.timetable.ui.components.ClassTimesDialog
 import cn.edu.zzy.timetable.ui.components.HiddenCoursesDialog
 import cn.edu.zzy.timetable.ui.components.UpdateAvailablePill
 import cn.edu.zzy.timetable.ui.theme.accentFor
+import cn.edu.zzy.timetable.ui.theme.glassPanel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -110,9 +124,29 @@ fun SettingsScreen(
     var showClassTimes by remember { mutableStateOf(false) }
     var showWeeksPicker by remember { mutableStateOf(false) }
     var showHiddenCourses by remember { mutableStateOf(false) }
-    var showThemeMode by remember { mutableStateOf(false) }
-    var showThemePalette by remember { mutableStateOf(false) }
     val timetable = state.timetable
+    val context = LocalContext.current
+    val exportScope = rememberCoroutineScope()
+    val calendarPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/calendar")) { uri ->
+        if (uri != null && timetable != null) {
+            exportScope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    try {
+                        val calendar = CalendarExport.toIcs(timetable, state.classTimes)
+                        val output = context.contentResolver.openOutputStream(uri)
+                            ?: throw IOException("无法打开目标文件")
+                        output.bufferedWriter(Charsets.UTF_8).use { it.write(calendar) }
+                        true
+                    } catch (_: IOException) {
+                        false
+                    } catch (_: SecurityException) {
+                        false
+                    }
+                }
+                Toast.makeText(context, if (saved) "已导出课程日历" else "课程日历保存失败", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         if (state.syncing) {
@@ -131,23 +165,18 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ProfileCard(state)
-            if (state.localMode) {
-                SectionLabel("教务账号")
-                SettingsCard {
-                    SettingsRow(
-                        icon = Icons.AutoMirrored.Rounded.Login,
-                        title = "登录教务账号",
-                        subtitle = "绑定后自动同步完整课表，手动课程会保留",
-                        onClick = onBindAccount,
-                        trailing = {
-                            Text(
-                                text = "去登录",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        },
-                    )
-                }
+            SectionLabel("外观")
+            AppearancePanel(state.themeMode, state.themePalette, onSetThemeMode, onSetThemePalette)
+            SectionLabel("教务账号")
+            SettingsCard {
+                SettingsRow(
+                    icon = Icons.AutoMirrored.Rounded.Login,
+                    title = if (state.localMode) "登录教务账号" else "重新认证",
+                    subtitle = if (state.localMode) "同步完整课表，保留手动课程" else "重新登录教务，保留已有课表",
+                    onClick = onBindAccount.takeUnless { state.syncing },
+                    enabled = !state.syncing,
+                    trailing = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
+                )
             }
             SectionLabel("课表设置")
             SettingsCard {
@@ -220,6 +249,24 @@ fun SettingsScreen(
                     },
                 )
                 RowDivider()
+                val canExport = !timetable?.courses.isNullOrEmpty()
+                SettingsRow(
+                    icon = Icons.Rounded.Download,
+                    title = "导出课程日历",
+                    subtitle = if (canExport) "保存为 .ics 文件，可导入系统日历" else "同步或添加课程后可导出",
+                    onClick = if (canExport) {
+                        {
+                            try {
+                                calendarPicker.launch("郑职课表.ics")
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, "系统文件选择器不可用", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    } else null,
+                    enabled = canExport,
+                    trailing = { Icon(Icons.Rounded.ChevronRight, contentDescription = null) },
+                )
+                RowDivider()
                 SettingsRow(
                     icon = Icons.Rounded.VisibilityOff,
                     title = "已隐藏课程",
@@ -254,7 +301,7 @@ fun SettingsScreen(
                     icon = Icons.Rounded.Refresh,
                     title = "同步课表",
                     subtitle = if (state.localMode) {
-                        "本地模式下不会联网同步"
+                        "未登录教务时不会联网同步"
                     } else {
                         "上次同步：${formatSyncTime(timetable?.updatedAt ?: 0L)}"
                     },
@@ -280,76 +327,6 @@ fun SettingsScreen(
                     },
                 )
             }
-
-            SectionLabel("外观")
-            SettingsCard {
-                SettingsRow(
-                    icon = Icons.Rounded.DarkMode,
-                    title = "主题模式",
-                    subtitle = "跟随系统、固定浅色或固定深色",
-                    onClick = { showThemeMode = true },
-                    trailing = {
-                        Text(
-                            text = state.themeMode.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                )
-                RowDivider()
-                SettingsRow(
-                    icon = Icons.Rounded.Palette,
-                    title = "主题色",
-                    subtitle = "改变强调色，背景与课表配色保持不变",
-                    onClick = { showThemePalette = true },
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            StatePaletteDot(state.themePalette)
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = state.themePalette.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    },
-                )
-            }
-
-            SectionLabel("本地与隐私")
-            SettingsCard {
-                SettingsRow(
-                    icon = Icons.Rounded.Storage,
-                    title = "本地缓存",
-                    subtitle = "课程数据保存在本机 DataStore 中",
-                    trailing = {
-                        Text(
-                            text = "${timetable?.courses?.size ?: 0} 门课程",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                )
-                RowDivider()
-                SettingsRow(
-                    icon = Icons.Rounded.Lock,
-                    title = "加密存储",
-                    subtitle = "密码与会话 Cookie 使用 Android Keystore AES-256-GCM 加密",
-                    trailing = {
-                        Text(
-                            text = "不上传",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                )
-            }
-            Text(
-                text = "本应用无账号云同步、无广告、无统计埋点。登录与课表请求只发往学校教务系统。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
 
             SectionLabel("关于")
             SettingsCard {
@@ -404,10 +381,10 @@ fun SettingsScreen(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(7.dp))
-                Text(if (state.localMode) "清除本地课表数据" else "退出登录并清除本机数据")
+                Text(if (state.localMode) "清除课表数据" else "退出登录并清除数据")
             }
             Text(
-                text = "纯本地课表 · 非学校官方应用",
+                text = "非学校官方应用",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                 modifier = Modifier.fillMaxWidth(),
@@ -469,38 +446,17 @@ fun SettingsScreen(
         )
     }
 
-    if (showThemeMode) {
-        ThemeModeDialog(
-            selected = state.themeMode,
-            onSelect = {
-                showThemeMode = false
-                onSetThemeMode(it)
-            },
-            onDismiss = { showThemeMode = false },
-        )
-    }
-
-    if (showThemePalette) {
-        ThemePaletteDialog(
-            selected = state.themePalette,
-            onSelect = {
-                showThemePalette = false
-                onSetThemePalette(it)
-            },
-            onDismiss = { showThemePalette = false },
-        )
-    }
 
     if (showLogoutConfirm) {
         AlertDialog(
             onDismissRequest = { showLogoutConfirm = false },
-            title = { Text(if (state.localMode) "清除本地数据？" else "退出登录？") },
+            title = { Text(if (state.localMode) "清除课表数据？" else "退出登录？") },
             text = {
                 Text(
                     if (state.localMode) {
-                        "将删除本机保存的全部课表与手动课程，且无法恢复。"
+                        "将删除已保存的全部课表与手动课程，且无法恢复。"
                     } else {
-                        "将删除本机保存的账号、密码、会话和课表缓存，且无法恢复。"
+                        "将删除已保存的账号、密码、会话和课表缓存，且无法恢复。"
                     },
                 )
             },
@@ -524,13 +480,13 @@ fun SettingsScreen(
 @Composable
 private fun ProfileCard(state: MainUiState) {
     val name = if (state.localMode) {
-        "本地课表"
+        "我的课表"
     } else {
         state.session?.studentName?.takeIf { it.isNotBlank() }
             ?: state.session?.username?.takeIf { it.isNotBlank() }
             ?: "同学"
     }
-    val initial = if (state.localMode) "本" else (name.firstOrNull()?.toString() ?: "课")
+    val initial = if (state.localMode) "我" else (name.firstOrNull()?.toString() ?: "课")
     val colors = MaterialTheme.colorScheme
 
     Box(
@@ -577,18 +533,6 @@ private fun ProfileCard(state: MainUiState) {
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onPrimary.copy(alpha = 0.78f),
                 )
-                Spacer(Modifier.height(6.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = colors.onPrimary.copy(alpha = 0.16f),
-                ) {
-                    Text(
-                        text = "数据仅保存在本机",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onPrimary,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                    )
-                }
             }
         }
     }
@@ -731,94 +675,67 @@ private fun TermPickerDialog(
     )
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun ThemeModeDialog(
-    selected: ThemeMode,
-    onSelect: (ThemeMode) -> Unit,
-    onDismiss: () -> Unit,
+private fun AppearancePanel(
+    mode: ThemeMode,
+    palette: ThemePalette,
+    onSetThemeMode: (ThemeMode) -> Unit,
+    onSetThemePalette: (ThemePalette) -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("主题模式") },
-        text = {
-            Column {
-                ThemeMode.entries.forEach { mode ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onSelect(mode) }
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = mode == selected,
-                            onClick = { onSelect(mode) },
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(mode.label, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth()
+            .glassPanel(RoundedCornerShape(24.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("主题与配色", style = MaterialTheme.typography.titleMedium)
+        Text("更改即时生效", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        Text("显示模式", style = MaterialTheme.typography.labelLarge)
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ThemeMode.entries.forEach { option ->
+                FilterChip(selected = mode == option, onClick = { onSetThemeMode(option) }, label = { Text(option.label) })
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
-}
-
-@Composable
-private fun ThemePaletteDialog(
-    selected: ThemePalette,
-    onSelect: (ThemePalette) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("主题色") },
-        text = {
-            Column {
-                ThemePalette.entries.forEach { palette ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onSelect(palette) }
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = palette == selected,
-                            onClick = { onSelect(palette) },
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Surface(
-                            shape = CircleShape,
-                            color = accentFor(palette).lightPrimary,
-                            modifier = Modifier.size(24.dp),
-                        ) {}
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = palette.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
+        }
+        HorizontalDivider(color = colors.outlineVariant)
+        Text("主题色", style = MaterialTheme.typography.labelLarge)
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ThemePalette.entries.forEach { option ->
+                FilterChip(
+                    selected = palette == option,
+                    onClick = { onSetThemePalette(option) },
+                    label = { Text(option.label) },
+                    leadingIcon = { StatePaletteDot(option) },
+                )
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
+        }
+        if (palette == ThemePalette.DYNAMIC && !ThemePalette.supportsDynamic()) {
+            Text("壁纸取色需要 Android 12 或更新版本，当前使用墨蓝。", style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 @Composable
 private fun StatePaletteDot(palette: ThemePalette) {
-    Surface(
-        shape = CircleShape,
-        color = accentFor(palette).lightPrimary,
-        modifier = Modifier.size(14.dp),
-    ) {}
+    if (palette == ThemePalette.DYNAMIC) {
+        Icon(
+            Icons.Rounded.Wallpaper,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(16.dp),
+        )
+    } else {
+        Surface(
+            shape = CircleShape,
+            color = accentFor(palette).lightPrimary,
+            modifier = Modifier.size(14.dp),
+        ) {}
+    }
 }
 
 @Composable

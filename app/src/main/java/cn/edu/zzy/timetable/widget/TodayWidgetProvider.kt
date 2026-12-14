@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
 
 /** 桌面「今日课程」小组件。数据全部来自本机已缓存的课表。 */
@@ -91,15 +92,21 @@ class TodayWidgetProvider : AppWidgetProvider() {
                 return views
             }
 
-            val week = TermCalendar.currentWeek(timetable.startDate, timetable.maxWeek)
-            val todays = timetable.coursesOfWeek(week)
+            val semesterStart = TermCalendar.parseDate(timetable.startDate)
+                ?: TermCalendar.estimateStartDate(timetable.year, timetable.term)
+            val week = ChronoUnit.WEEKS.between(
+                TermCalendar.mondayOf(semesterStart), TermCalendar.mondayOf(today),
+            ).toInt() + 1
+            val inTerm = week in 1..timetable.maxWeek
+            val todays = (if (inTerm) timetable.coursesOfWeek(week) else emptyList())
                 .filter { it.day == today.dayOfWeek.value }
             val merged = mergeSections(todays)
 
             views.setTextViewText(R.id.widget_title, "今日课程")
             views.setTextViewText(
                 R.id.widget_subtitle,
-                "$dayName · $dateText · 第 $week 周 · ${merged.size} 门课",
+                if (inTerm) "$dayName · $dateText · 第 $week 周 · ${merged.size} 门课"
+                else "$dayName · $dateText",
             )
             views.removeAllViews(R.id.widget_rows)
 

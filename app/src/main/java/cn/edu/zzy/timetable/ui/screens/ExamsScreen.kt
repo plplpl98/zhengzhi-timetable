@@ -162,7 +162,7 @@ fun ExamsScreen(
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("删除考试？") },
-            text = { Text("「${deleteTarget.name}」的记录会从本机删除，此操作无法撤销。") },
+            text = { Text("「${deleteTarget.name}」的记录会删除，此操作无法撤销。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -187,7 +187,7 @@ private fun ExamHeader(state: MainUiState, count: Int) {
     val termLabel = if (state.selectedYear > 0) {
         TermOption(state.selectedYear, state.selectedTerm).shortLabel
     } else {
-        "本机考试"
+        "手动添加"
     }
     Surface(
         modifier = Modifier
@@ -237,12 +237,6 @@ private fun ExamHeader(state: MainUiState, count: Int) {
                         text = "$termLabel · 共 $count 场考试",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.onSecondaryContainer.copy(alpha = 0.75f),
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = "手动记录，只保存在本机",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSecondaryContainer.copy(alpha = 0.6f),
                     )
                 }
             }

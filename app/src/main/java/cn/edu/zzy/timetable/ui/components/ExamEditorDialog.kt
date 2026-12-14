@@ -155,13 +155,6 @@ fun ExamEditorDialog(
                     placeholder = { Text("可带计算器") },
                     shape = RoundedCornerShape(13.dp),
                 )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "考试信息只保存在本机，不会上传。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(start = 2.dp),
-                )
             }
         },
         confirmButton = {

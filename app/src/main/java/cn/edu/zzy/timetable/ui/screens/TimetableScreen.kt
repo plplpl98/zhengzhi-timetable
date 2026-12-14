@@ -2,7 +2,9 @@ package cn.edu.zzy.timetable.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import cn.edu.zzy.timetable.ui.theme.LocalTimetableDarkTheme
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -44,6 +45,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,7 +69,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -97,7 +98,6 @@ fun TimetableScreen(
     onCurrentWeek: () -> Unit,
     onRefresh: () -> Unit,
     onSelectWeek: (Int) -> Unit = {},
-    onBindAccount: () -> Unit = {},
     onSaveCourse: (Course?, Course) -> Unit = { _, _ -> },
     onDeleteCourse: (Course) -> Unit = {},
 ) {
@@ -115,16 +115,24 @@ fun TimetableScreen(
         editorSlot = slot
         editorOpen = true
     }
-    var dayView by rememberSaveable { mutableStateOf(false) }
+    val configuration = LocalConfiguration.current
+    val fontScale = LocalDensity.current.fontScale
+    val preferAgenda = configuration.screenWidthDp < 360 ||
+        (configuration.screenWidthDp < 600 && fontScale >= 1.3f) ||
+        configuration.screenHeightDp < 440
+    var dayViewOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val dayView = dayViewOverride ?: preferAgenda
     var preferredDay by rememberSaveable { mutableIntStateOf(LocalDate.now().dayOfWeek.value) }
     val selectedDay = preferredDay
-    val maxWeek = remember(timetable) { state.maxWeek }
+    val maxWeek = state.maxWeek
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     val today = now.toLocalDate()
     val occurrences = remember(timetable, state.classTimes, maxWeek) {
         timetable?.let { LiveSchedule.occurrences(it, state.classTimes, maxWeek) }.orEmpty()
     }
-    val upcoming = remember(occurrences, now) { LiveSchedule.currentOrNext(occurrences, now) }
+    val currentOrNext = remember(occurrences, now) { LiveSchedule.currentOrNext(occurrences, now) }
+    val ongoing = currentOrNext?.takeIf { now >= it.start }
+    val next = remember(occurrences, now) { occurrences.firstOrNull { it.start > now } }
     val currentWeek = remember(timetable?.startDate, maxWeek, today) {
         TermCalendar.currentWeek(timetable?.startDate, maxWeek, today)
     }
@@ -135,7 +143,6 @@ fun TimetableScreen(
             delay((60 - clock.second) * 1_000L - clock.nano / 1_000_000)
         }
     }
-    val ongoing = upcoming?.takeIf { now >= it.start }
     val selectedLive = ongoing?.takeIf { state.selectedWeek == currentWeek }
     val defaultAddDay = if (dayView) selectedDay else 1
 
@@ -155,8 +162,14 @@ fun TimetableScreen(
         }
     }
 
+    val agendaScroll = rememberScrollState()
+    val contentModifier = if (dayView && timetable != null) {
+        Modifier.fillMaxSize().verticalScroll(agendaScroll)
+    } else {
+        Modifier.fillMaxSize()
+    }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
+        Column(contentModifier) {
             WeekCard(
                 selectedWeek = state.selectedWeek,
                 currentWeek = currentWeek,
@@ -169,21 +182,20 @@ fun TimetableScreen(
             )
 
             if (timetable != null && timetable.courses.isNotEmpty()) {
-                val message = when {
-                    ongoing != null -> "正在上课 · 还有 ${ongoing.minutesUntilEnd(now)} 分钟下课"
-                    upcoming != null -> {
-                        val date = upcoming.start.toLocalDate()
-                        val day = when (date) {
-                            today -> "今天"
-                            today.plusDays(1) -> "明天"
-                            else -> TermCalendar.monthDay(date)
-                        }
-                        "下一门课 · $day ${upcoming.start.toLocalTime()}"
+                val nextLabel = next?.let { occurrence ->
+                    val date = occurrence.start.toLocalDate()
+                    val day = when (date) {
+                        today -> "今天"
+                        today.plusDays(1) -> "明天"
+                        else -> TermCalendar.monthDay(date)
                     }
-                    occurrences.isNotEmpty() -> "恭喜！这个学期后面没有课啦 🎉"
-                    else -> null
+                    val room = occurrence.course.room.trim().ifBlank { "教室未填写" }
+                    "下一节 · $day ${occurrence.start.toLocalTime()} · ${occurrence.course.name} · $room"
                 }
-                if (message != null) {
+                val status = ongoing?.let {
+                    "上课中 · ${it.course.name} · ${it.minutesUntilEnd(now)} 分钟后下课"
+                } ?: nextLabel ?: if (occurrences.isNotEmpty()) "本学期剩余课程已结束" else null
+                if (status != null && configuration.screenHeightDp >= 440) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                         shape = MaterialTheme.shapes.medium,
@@ -191,18 +203,13 @@ fun TimetableScreen(
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ) {
                         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            Text(message, style = MaterialTheme.typography.labelLarge)
-                            if (upcoming != null) Text(
-                                upcoming.course.name, style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
+                            Text(status, style = MaterialTheme.typography.labelLarge)
+                            if (ongoing != null && nextLabel != null) {
+                                Text(nextLabel, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }
-            }
-
-            if (state.localMode) {
-                LocalModeBanner(onBindAccount = onBindAccount)
             }
 
             if (state.syncing) {
@@ -226,11 +233,11 @@ fun TimetableScreen(
                     dayView = dayView,
                     selectedDay = selectedDay,
                     today = today.dayOfWeek.value.takeIf { state.selectedWeek == currentWeek },
-                    onToggle = { dayView = it },
+                    onToggle = { dayViewOverride = it },
                     onSelectDay = { preferredDay = it },
                     onAddCourse = { openAddCourse(null) },
                 )
-                if (weekCourses.isEmpty() && !dayView) {
+                if (weekCourses.isEmpty() && !dayView && configuration.screenHeightDp >= 440) {
                     val allEmpty = timetable.courses.isEmpty()
                     EmptyWeekBanner(
                         title = if (allEmpty) "这个学期还没有课程" else "本周没有课程",
@@ -246,7 +253,6 @@ fun TimetableScreen(
                         liveKey = selectedLive?.course?.key,
                         onCourseClick = { detailCourse = it },
                         onAddCourse = { openAddCourse(null) },
-                        modifier = Modifier.weight(1f),
                     )
                 } else {
                     HorizontalPager(
@@ -262,7 +268,7 @@ fun TimetableScreen(
                             onDayClick = { day ->
                                 onSelectWeek(week)
                                 preferredDay = day
-                                dayView = true
+                                dayViewOverride = true
                             },
                             week = week,
                             startDate = timetable.startDate,
@@ -377,6 +383,11 @@ private fun ViewModeRow(
     onSelectDay: (Int) -> Unit,
     onAddCourse: () -> Unit,
 ) {
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    )
     Row(
         Modifier
             .fillMaxWidth()
@@ -384,8 +395,18 @@ private fun ViewModeRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        FilterChip(selected = !dayView, onClick = { onToggle(false) }, label = { Text("周视图") })
-        FilterChip(selected = dayView, onClick = { onToggle(true) }, label = { Text("日视图") })
+        FilterChip(
+            selected = !dayView,
+            onClick = { onToggle(false) },
+            label = { Text("周视图") },
+            colors = chipColors,
+        )
+        FilterChip(
+            selected = dayView,
+            onClick = { onToggle(true) },
+            label = { Text("日视图") },
+            colors = chipColors,
+        )
         Spacer(Modifier.weight(1f))
         IconButton(onClick = onAddCourse) {
             Icon(Icons.Rounded.Add, contentDescription = "添加课程")
@@ -404,6 +425,7 @@ private fun ViewModeRow(
                     selected = selectedDay == day,
                     onClick = { onSelectDay(day) },
                     label = { Text(if (day == today) "今天" else dayText(day)) },
+                    colors = chipColors,
                 )
             }
         }
@@ -418,14 +440,10 @@ private fun DayAgenda(
     liveKey: String?,
     onCourseClick: (Course) -> Unit,
     onAddCourse: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalTimetableDarkTheme.current
     Column(
-        modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
     ) {
         Text(
             text = "周${"一二三四五六日"[(day - 1).coerceIn(0, 6)]}的安排",
@@ -521,13 +539,13 @@ private fun DayAgenda(
                                     Spacer(Modifier.width(6.dp))
                                     Surface(
                                         shape = CircleShape,
-                                        color = palette.bar,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     ) {
                                         Text(
                                             text = "上课中",
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                         )
                                     }
@@ -553,53 +571,6 @@ private fun DayAgenda(
             }
         }
         Spacer(Modifier.height(16.dp))
-    }
-}
-
-@Composable
-private fun LocalModeBanner(onBindAccount: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 2.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = colors.secondaryContainer.copy(alpha = 0.7f),
-    ) {
-        Row(
-            Modifier.padding(start = 13.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Rounded.CloudOff,
-                contentDescription = null,
-                tint = colors.onSecondaryContainer,
-                modifier = Modifier.size(19.dp),
-            )
-            Spacer(Modifier.width(9.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "本地模式",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSecondaryContainer,
-                )
-                Text(
-                    text = "课表仅保存在本机，可随时登录同步",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSecondaryContainer.copy(alpha = 0.75f),
-                )
-            }
-            TextButton(onClick = onBindAccount) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.Login,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text("登录同步", style = MaterialTheme.typography.labelMedium)
-            }
-        }
     }
 }
 
@@ -636,7 +607,8 @@ private fun WeekCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Text(dateRange, style = MaterialTheme.typography.bodySmall)
+                    val parity = if (selectedWeek % 2 == 0) "双周" else "单周"
+                    Text("$dateRange · $parity", style = MaterialTheme.typography.bodySmall)
                 }
                 IconButton(onClick = onNextWeek, enabled = selectedWeek < maxWeek) {
                     Icon(Icons.Rounded.ChevronRight, contentDescription = "下一周")
@@ -674,7 +646,7 @@ private fun EmptyWeekBanner(
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 2.dp),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(
             Modifier.padding(start = 13.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -683,7 +655,7 @@ private fun EmptyWeekBanner(
             Icon(
                 Icons.Rounded.EventBusy,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(19.dp),
             )
             Spacer(Modifier.width(9.dp))
@@ -691,13 +663,13 @@ private fun EmptyWeekBanner(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             TextButton(onClick = onAddCourse) {
@@ -779,7 +751,7 @@ private fun CourseDetailSheet(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalTimetableDarkTheme.current
     val palette = courseColors(course.name, dark)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var confirmDelete by remember { mutableStateOf(false) }
@@ -887,7 +859,7 @@ private fun CourseDetailSheet(
                 text = if (course.custom) {
                     "这是你手动添加的课程，同步教务课表时会保留。"
                 } else {
-                    "课表信息来自学校教务系统，已缓存到本机。删除后可在「我的 → 已隐藏课程」恢复。"
+                    "课表信息来自学校教务系统。删除后可在「我的 → 已隐藏课程」恢复。"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),

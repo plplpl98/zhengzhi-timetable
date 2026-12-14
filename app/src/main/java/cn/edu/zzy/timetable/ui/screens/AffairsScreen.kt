@@ -80,6 +80,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -111,7 +113,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AffairsScreen(
     state: MainUiState,
-    onLogin: (String, String) -> Unit,
+    onLogin: (String, String, Boolean) -> Unit,
+    onForgetPassword: () -> Unit,
     onRefresh: () -> Unit,
     onOpenForm: () -> Unit,
     onSubmit: (Map<String, String>) -> Unit,
@@ -120,7 +123,7 @@ fun AffairsScreen(
 ) {
     val affairs = state.affairs
     if (!affairs.loggedIn) {
-        AffairsLogin(affairs = affairs, onLogin = onLogin)
+        AffairsLogin(affairs = affairs, onLogin = onLogin, onForgetPassword = onForgetPassword)
         return
     }
     val context = LocalContext.current
@@ -225,9 +228,14 @@ fun AffairsScreen(
 }
 
 @Composable
-private fun AffairsLogin(affairs: AffairsUiState, onLogin: (String, String) -> Unit) {
+private fun AffairsLogin(
+    affairs: AffairsUiState,
+    onLogin: (String, String, Boolean) -> Unit,
+    onForgetPassword: () -> Unit,
+) {
     var account by remember(affairs.storedAccount) { mutableStateOf(affairs.storedAccount) }
-    var password by remember { mutableStateOf("") }
+    var password by remember(affairs.storedAccount) { mutableStateOf(affairs.storedPassword) }
+    var savePassword by remember(affairs.storedAccount) { mutableStateOf(affairs.storedPassword.isNotEmpty()) }
     var showPassword by remember { mutableStateOf(false) }
 
     Column(
@@ -286,12 +294,28 @@ private fun AffairsLogin(affairs: AffairsUiState, onLogin: (String, String) -> U
             },
         )
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("保存密码", modifier = Modifier.weight(1f))
+            Switch(
+                checked = savePassword,
+                onCheckedChange = {
+                    savePassword = it
+                    if (!it) onForgetPassword()
+                },
+                enabled = !affairs.loggingIn,
+                modifier = Modifier.semantics { contentDescription = "保存密码" },
+            )
+        }
+
         affairs.error?.let { error ->
             MessageCard(error, isError = true)
         }
 
         Button(
-            onClick = { onLogin(account, password) },
+            onClick = { onLogin(account, password, savePassword) },
             enabled = !affairs.loggingIn && account.isNotBlank() && password.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -309,8 +333,7 @@ private fun AffairsLogin(affairs: AffairsUiState, onLogin: (String, String) -> U
         }
 
         Text(
-            text = "账号会保存在本机；密码只用于本次登录换取平台会话，不会保存。" +
-                "登录后可查看请假记录、填写并提交请假申请。",
+            text = "开启后下次登录自动填入密码，关闭会删除已保存的密码。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

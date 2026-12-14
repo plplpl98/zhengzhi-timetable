@@ -9,8 +9,8 @@ fail() {
 }
 
 (( $# <= 2 )) || fail '用法：bash scripts/package_release.sh [版本号] [versionCode]'
-version=${1:-1.1.4}
-version_code=${2:-15}
+version=${1:-1.2.2}
+version_code=${2:-19}
 [[ $version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || fail '版本号必须为数字点分格式。'
 [[ $version_code =~ ^[1-9][0-9]*$ ]] || fail 'versionCode 必须为正整数。'
 
@@ -65,7 +65,11 @@ source_paths=(
   .gitignore README.md build.gradle.kts settings.gradle.kts gradle.properties gradlew gradlew.bat
   gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties
   app/build.gradle.kts app/proguard-rules.pro
-  docs/privacy.md docs/release.md docs/update.json.example scripts/package_release.sh
+  CONTRIBUTING.md SECURITY.md CHANGELOG.md .github/workflows/android.yml
+  .github/pull_request_template.md .github/ISSUE_TEMPLATE/bug_report.yml
+  docs/release.md docs/update.json.example docs/design-system.md
+  docs/media/logo.png docs/media/social-preview.png docs/media/timetable.png
+  docs/media/dark.png docs/media/landscape.png docs/media/demo.gif scripts/package_release.sh
 )
 [[ -d app/src/main && ! -L app/src && -f app/src/main/AndroidManifest.xml ]] ||
   fail '缺少 app/src 下的 Android 源码。'

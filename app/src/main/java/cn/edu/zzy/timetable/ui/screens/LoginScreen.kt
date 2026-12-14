@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
@@ -62,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cn.edu.zzy.timetable.BuildConfig
 import cn.edu.zzy.timetable.MainUiState
+import cn.edu.zzy.timetable.R
 
 @Composable
 fun LoginScreen(
@@ -80,10 +81,15 @@ fun LoginScreen(
     onSkip: () -> Unit = {},
     onBackToLocal: () -> Unit = {},
 ) {
-    var username by rememberSaveable { mutableStateOf("") }
+    val existingSession = state.session.takeIf { state.binding }
+    var username by rememberSaveable { mutableStateOf(existingSession?.username.orEmpty()) }
     var password by remember { mutableStateOf("") }
-    var baseUrl by rememberSaveable { mutableStateOf(BuildConfig.DEFAULT_SCHOOL_URL) }
-    var showAdvanced by rememberSaveable { mutableStateOf(false) }
+    var baseUrl by rememberSaveable {
+        mutableStateOf(existingSession?.baseUrl ?: BuildConfig.DEFAULT_SCHOOL_URL)
+    }
+    var showAdvanced by rememberSaveable {
+        mutableStateOf(baseUrl != BuildConfig.DEFAULT_SCHOOL_URL)
+    }
     var showPassword by remember { mutableStateOf(false) }
     var captcha by rememberSaveable { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
@@ -145,21 +151,11 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(18.dp))
-            Surface(
-                modifier = Modifier.size(68.dp),
-                shape = RoundedCornerShape(22.dp),
-                color = colorScheme.primary,
-                shadowElevation = 6.dp,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Rounded.CalendarMonth,
-                        contentDescription = null,
-                        tint = colorScheme.onPrimary,
-                        modifier = Modifier.size(38.dp),
-                    )
-                }
-            }
+            Image(
+                painter = painterResource(R.drawable.ic_brand_mascot),
+                contentDescription = null,
+                modifier = Modifier.size(108.dp),
+            )
             Spacer(Modifier.height(16.dp))
             Text(
                 text = "郑职课表",
@@ -385,39 +381,15 @@ fun LoginScreen(
                             enabled = !state.loginBusy,
                         ) {
                             Text(
-                                text = if (state.binding) "返回本地课表" else "跳过登录，先手动排课",
+                                text = if (state.binding) "返回课表" else "跳过登录，先手动排课",
                                 style = MaterialTheme.typography.labelLarge,
                             )
                         }
                     }
                 }
 
-                Surface(
-                    color = colorScheme.surface.copy(alpha = 0.72f),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Icon(
-                            Icons.Rounded.Lock,
-                            contentDescription = null,
-                            tint = colorScheme.primary,
-                            modifier = Modifier.size(17.dp).padding(top = 1.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "纯本地课表：密码与课表用系统密钥加密后保存在本机，" +
-                                "登录与同步只直连学校服务器，不上传任何第三方。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
                 Text(
-                    text = "v${BuildConfig.VERSION_NAME} · 数据仅保存在这台设备",
+                    text = "v${BuildConfig.VERSION_NAME}",
                     style = MaterialTheme.typography.labelSmall,
                     color = colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                     textAlign = TextAlign.Center,

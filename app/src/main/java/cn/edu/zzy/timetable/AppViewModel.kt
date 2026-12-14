@@ -15,7 +15,6 @@ import cn.edu.zzy.timetable.data.Course
 import cn.edu.zzy.timetable.data.Exam
 import cn.edu.zzy.timetable.data.SectionTime
 import cn.edu.zzy.timetable.data.SessionInfo
-import cn.edu.zzy.timetable.data.StoredState
 import cn.edu.zzy.timetable.data.TermCalendar
 import cn.edu.zzy.timetable.data.TermOption
 import cn.edu.zzy.timetable.data.ThemeMode
@@ -37,6 +36,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -93,7 +94,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = TimetableRepository(application)
     private val ilifeRepository = IlifeRepository(application)
-    private val affairsRepository = AffairsRepository(application)
+    private val affairsRepository by lazy { AffairsRepository(application) }
     private val initialTerm = TermOption.current()
 
     private val _state = MutableStateFlow(
@@ -106,6 +107,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<MainUiState> = _state.asStateFlow()
 
     private var pendingLogin: TimetableRepository.PendingLogin? = null
+    private var syncJob: Job? = null
     private var skippedUpdateVersion: Long = 0L
     private var lifeSession = 0L
     private var lifeTagRequest = 0L
@@ -124,7 +126,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val timetable = stored.timetable
                 ?: if (localMode) repository.ensureLocalTimetable(year, term) else null
             val loggedIn = localMode || stored.hasCredentials || stored.sessionCookie.isNotBlank()
-            val affairsSession = runCatching { affairsRepository.hasStoredSession() }.getOrDefault(false)
             skippedUpdateVersion = stored.skippedUpdateVersion
 
             val selectedWeek = timetable?.let {
@@ -159,19 +160,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     rechargeBillId = stored.ilife.pendingRecharge?.orderId.orEmpty(),
                     rechargeAmount = stored.ilife.pendingRecharge?.amount ?: 0.0,
                 ),
-                affairs = AffairsUiState(
-                    storedAccount = stored.affairs.account,
-                    studentName = stored.affairs.studentName,
-                    lastSyncAt = stored.affairs.lastSyncAt,
-                    loggedIn = affairsSession,
-                ),
                 themeMode = stored.themeMode,
                 themePalette = stored.themePalette,
             )
 
             // 启动时只在本机没有课表时补一次同步，避免每次打开 App 都联网刷新。
             if (loggedIn && !localMode && timetable == null) {
-                autoSync(stored, year, term)
+                syncWith(year, term, userInitiated = false)
             }
             if (System.currentTimeMillis() - stored.lastUpdateCheckAt > UPDATE_CHECK_INTERVAL_MS) {
                 checkForUpdates(manual = false)
@@ -180,9 +175,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun navigate(tab: MainTab) {
+        if (tab == MainTab.AFFAIRS) return // Hidden in 2.0; keep stored data intact.
         _state.value = _state.value.copy(tab = tab)
         if (tab == MainTab.LIFE) loadLifeIfNeeded()
-        if (tab == MainTab.AFFAIRS) loadAffairsIfNeeded()
     }
 
     fun consumeMessage(id: Long) {
@@ -218,7 +213,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 loginError = null,
                 captchaImage = null,
                 tab = MainTab.TIMETABLE,
-                message = UiMessage(text = "已进入本地模式，点右下角 + 添加课程"),
+                message = UiMessage(text = "已进入手动模式，点右下角 + 添加课程"),
             )
         }
     }
@@ -226,10 +221,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** 从本地模式打开登录页，绑定教务账号。 */
     fun bindAccount() {
         val s = _state.value
-        if (s.loginBusy) return
+        if (s.loginBusy || s.syncing || s.booting) return
         _state.value = s.copy(
             binding = true,
-            localMode = true,
             loggedIn = false,
             loginError = null,
             captchaImage = null,
@@ -242,7 +236,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (s.loginBusy) return
         _state.value = s.copy(
             binding = false,
-            loggedIn = s.timetable != null || s.localMode,
+            loggedIn = s.session != null || s.timetable != null || s.localMode,
             loginError = null,
             captchaImage = null,
         )
@@ -311,14 +305,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.syncing) return
         if (_state.value.localMode) {
             _state.value = _state.value.copy(
-                message = UiMessage(text = "当前为本地模式，登录教务后即可自动同步", isError = true),
+                message = UiMessage(text = "当前为手动模式，登录教务后即可自动同步", isError = true),
             )
             return
         }
-        viewModelScope.launch {
-            val stored = repository.preferences.load()
-            syncWith(stored, _state.value.selectedYear, _state.value.selectedTerm, userInitiated = true)
-        }
+        val current = _state.value
+        syncWith(current.selectedYear, current.selectedTerm, userInitiated = true)
     }
 
     fun selectTerm(option: TermOption) {
@@ -343,12 +335,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        viewModelScope.launch {
-            val stored = repository.preferences.load()
-            _state.value = _state.value.copy(syncing = true)
-            val outcome = repository.sync(stored, option.year, option.term)
-            applySyncOutcome(outcome, userInitiated = true, resetWeek = true)
-        }
+        syncWith(option.year, option.term, userInitiated = true, resetWeek = true)
     }
 
     fun setStartDate(date: LocalDate) {
@@ -833,8 +820,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var alipayLaunch: Job? = null
+
+    fun launchAlipay(orderInfo: String, pay: suspend () -> Pair<String, String?>) {
+        if (_state.value.ilife.pendingAlipay != orderInfo || alipayLaunch?.isActive == true) return
+        alipayLaunch = viewModelScope.launch {
+            val (status, memo) = try {
+                pay()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                "6004" to null
+            }
+            onAlipayResult(orderInfo, status, memo)
+        }
+    }
+
     /** 支付宝 SDK 返回结果后回调：清空待支付参数并查询订单状态。 */
-    fun onAlipayResult(orderInfo: String, resultStatus: String, memo: String? = null) {
+    private fun onAlipayResult(orderInfo: String, resultStatus: String, memo: String? = null) {
         val life = _state.value.ilife
         if (life.pendingAlipay != orderInfo) return
         val orderId = life.rechargeBillId
@@ -1124,13 +1127,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ------------------------------------------------------------- 学工
 
-    private fun loadAffairsIfNeeded() {
-        val affairs = _state.value.affairs
-        // 登录态（Cookie 加密保存）在冷启动后会恢复；首次进入自动拉一次记录。
-        if (affairs.loggedIn && affairs.records.isEmpty() && !affairs.loading) refreshAffairs()
+    private fun affairsLoginState() = _state.value.affairs.let { affairs ->
+        AffairsUiState(storedAccount = affairs.storedAccount, storedPassword = affairs.storedPassword)
     }
 
-    fun loginAffairs(account: String, password: String) {
+    private var forgetAffairsPasswordJob: Job? = null
+
+    fun forgetAffairsPassword() {
+        val affairs = _state.value.affairs
+        if (affairs.loggingIn || affairs.storedPassword.isEmpty()) return
+        if (forgetAffairsPasswordJob?.isActive == true) return
+        forgetAffairsPasswordJob = viewModelScope.launch {
+            try {
+                affairsRepository.clearSavedPassword()
+                _state.value = _state.value.copy(affairs = _state.value.affairs.copy(storedPassword = ""))
+            } catch (e: IOException) {
+                _state.value = _state.value.copy(affairs = _state.value.affairs.copy(error = "删除已保存的学工密码失败，请重试"))
+            }
+        }
+    }
+
+    fun loginAffairs(account: String, password: String, savePassword: Boolean) {
         val affairs = _state.value.affairs
         if (affairs.loggingIn) return
         val name = account.trim()
@@ -1141,12 +1158,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = _state.value.copy(affairs = affairs.copy(loggingIn = true, error = null))
         viewModelScope.launch {
             try {
-                val stored = affairsRepository.login(name, password)
+                forgetAffairsPasswordJob?.join()
+                if (!savePassword) {
+                    affairsRepository.clearSavedPassword()
+                    _state.value = _state.value.copy(affairs = _state.value.affairs.copy(storedPassword = ""))
+                }
+                val stored = affairsRepository.login(name, password, savePassword)
                 _state.value = _state.value.copy(
                     affairs = _state.value.affairs.copy(
                         loggedIn = true,
                         loggingIn = false,
                         storedAccount = stored.account,
+                        storedPassword = if (savePassword) password else "",
                         studentName = stored.studentName,
                         lastSyncAt = stored.lastSyncAt,
                         error = null,
@@ -1186,7 +1209,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: AffairsAuthException) {
                 affairsRepository.logout()
                 _state.value = _state.value.copy(
-                    affairs = AffairsUiState(storedAccount = _state.value.affairs.storedAccount),
+                    affairs = affairsLoginState(),
                     message = UiMessage(text = e.message ?: "登录状态已失效，请重新登录", isError = true),
                 )
             } catch (e: Exception) {
@@ -1214,7 +1237,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: AffairsAuthException) {
                 affairsRepository.logout()
                 _state.value = _state.value.copy(
-                    affairs = AffairsUiState(storedAccount = _state.value.affairs.storedAccount),
+                    affairs = affairsLoginState(),
                     message = UiMessage(text = e.message ?: "登录状态已失效，请重新登录", isError = true),
                 )
             } catch (e: Exception) {
@@ -1260,7 +1283,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (_state.value.affairs.form !== form) return@launch
                 affairsRepository.logout()
                 _state.value = _state.value.copy(
-                    affairs = AffairsUiState(storedAccount = _state.value.affairs.storedAccount),
+                    affairs = affairsLoginState(),
                     message = UiMessage(text = e.message ?: "登录状态已失效，请重新登录", isError = true),
                 )
             } catch (e: CancellationException) {
@@ -1282,7 +1305,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             affairsRepository.logout()
             _state.value = _state.value.copy(
-                affairs = AffairsUiState(storedAccount = _state.value.affairs.storedAccount),
+                affairs = affairsLoginState(),
                 message = UiMessage(text = "已退出学工平台"),
             )
         }
@@ -1303,8 +1326,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        val current = _state.value
+        if (current.booting || current.loginBusy) return
+        _state.value = current.copy(booting = true)
         viewModelScope.launch {
             pendingLogin = null
+            syncJob?.cancelAndJoin()
             repository.logout()
             val current = TermOption.current()
             _state.value = MainUiState(
@@ -1316,7 +1343,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun completeLogin(
+    private suspend fun completeLogin(
         baseUrl: String,
         username: String,
         outcome: TimetableRepository.SignInOutcome.Success,
@@ -1332,6 +1359,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } ?: 1
         val studentName = synced?.studentName?.takeIf { it.isNotBlank() }
             ?: outcome.studentName
+        repository.setLocalMode(false)
+        repository.saveSelection(year, term)
+        val exams = repository.examsFor(year, term)
 
         _state.value = _state.value.copy(
             loggedIn = true,
@@ -1351,45 +1381,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             captchaImage = null,
             syncing = false,
             tab = MainTab.TIMETABLE,
+            exams = exams,
             message = outcome.warning?.let { UiMessage(text = it, isError = true) }
-                ?: UiMessage(text = "课表已同步到本机"),
+                ?: UiMessage(text = "课表已同步"),
         )
-
-        viewModelScope.launch {
-            repository.setLocalMode(false)
-            repository.saveSelection(year, term)
-            val exams = repository.examsFor(year, term)
-            _state.value = _state.value.copy(exams = exams)
-        }
-    }
-
-    private fun autoSync(stored: StoredState, year: Int, term: Int) {
-        if (_state.value.syncing) return
-        viewModelScope.launch {
-            _state.value = _state.value.copy(syncing = true)
-            val outcome = repository.sync(stored, year, term)
-            applySyncOutcome(outcome, userInitiated = false, resetWeek = false)
-        }
     }
 
     private fun syncWith(
-        stored: StoredState,
         year: Int,
         term: Int,
         userInitiated: Boolean,
+        resetWeek: Boolean = false,
     ) {
-        viewModelScope.launch {
-            _state.value = _state.value.copy(syncing = true)
+        val current = _state.value
+        if (current.syncing || current.binding || current.booting) return
+        _state.value = current.copy(syncing = true)
+        syncJob = viewModelScope.launch {
+            val stored = repository.preferences.load()
             val outcome = repository.sync(stored, year, term)
-            applySyncOutcome(outcome, userInitiated, resetWeek = false)
+            applySyncOutcome(outcome, userInitiated, resetWeek)
         }
     }
 
-    private fun applySyncOutcome(
+    private suspend fun applySyncOutcome(
         outcome: TimetableRepository.SyncOutcome,
         userInitiated: Boolean,
         resetWeek: Boolean,
     ) {
+        val syncedTimetable = (outcome as? TimetableRepository.SyncOutcome.Success)?.timetable
+        val exams = syncedTimetable?.let { repository.examsFor(it.year, it.term) }
         val current = _state.value
         when (outcome) {
             is TimetableRepository.SyncOutcome.Success -> {
@@ -1412,31 +1432,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     selectedTerm = timetable.term,
                     selectedWeek = week,
                     session = session,
+                    exams = exams.orEmpty(),
                     message = if (userInitiated) UiMessage(text = "课表已更新") else null,
                 )
-                viewModelScope.launch {
-                    repository.saveSelection(timetable.year, timetable.term)
-                    val exams = repository.examsFor(timetable.year, timetable.term)
-                    _state.value = _state.value.copy(exams = exams)
-                }
             }
 
             TimetableRepository.SyncOutcome.NoCredentials -> {
                 _state.value = current.copy(
                     syncing = false,
-                    message = UiMessage(text = "登录状态已失效，请退出后重新登录", isError = true),
+                    message = UiMessage(text = "登录状态已失效，请在设置中重新认证", isError = true),
                 )
             }
 
             TimetableRepository.SyncOutcome.NeedCaptcha -> {
                 _state.value = current.copy(
                     syncing = false,
-                    message = UiMessage(text = "学校要求验证码，请退出登录后重新登录", isError = true),
+                    message = UiMessage(text = "学校要求验证码，请在设置中重新认证", isError = true),
                 )
             }
 
             is TimetableRepository.SyncOutcome.Failed -> {
-                val prefix = if (current.timetable != null) "同步失败，正在显示本地缓存：" else "同步失败："
+                val prefix = if (current.timetable != null) "同步失败，当前显示上次同步的课表：" else "同步失败："
                 _state.value = current.copy(
                     syncing = false,
                     message = if (userInitiated || current.timetable == null) {

@@ -18,11 +18,16 @@ enum class ThemePalette(val key: String, val label: String) {
     INDIGO("indigo", "墨蓝"),
     JADE("jade", "青碧"),
     SUNSET("sunset", "暖橙"),
-    VIOLET("violet", "紫罗兰"),
+    INK("ink", "纯黑"),
+    DYNAMIC("dynamic", "莫奈取色"),
     ;
 
     companion object {
         fun fromKey(key: String?): ThemePalette =
             entries.firstOrNull { it.key == key } ?: INDIGO
+
+        /** Android 12 起才支持按壁纸取色。 */
+        fun supportsDynamic(): Boolean =
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     }
 }

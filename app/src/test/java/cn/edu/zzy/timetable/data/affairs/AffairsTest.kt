@@ -147,7 +147,8 @@ class HtmlParserTest {
     fun forms_parseFormlessSoFreeEditPageWithBaseTag() {
         val html = """
             <html><head><base href="https://xg.zzy.edu.cn/student/"></head><body>
-            <div id="form-edit">
+            <div id="form-edit" class="leave-form">
+              <p>请填写请假事由。</p>
               <input id="qjsy" name="qjsy" placeholder="请假事由">
               <input id="kssj" name="kssj" placeholder="开始时间" readonly>
               <input id="jssj" name="jssj" placeholder="结束时间" readonly>
@@ -163,6 +164,7 @@ class HtmlParserTest {
         val form = forms.first()
         assertEquals("https://xg.zzy.edu.cn/student/content/student/leave/apply_stu", form.action)
         assertEquals(setOf("qjsy", "kssj", "jssj", "id"), form.fields.map { it.name }.toSet())
+        assertEquals("请填写请假事由。", form.description)
     }
 
     /** 真实申请页的结构：无 <form>，字段按 mui-input-row 分行，标签无 for，required 在 label class 上。 */

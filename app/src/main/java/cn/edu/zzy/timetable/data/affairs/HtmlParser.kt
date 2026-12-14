@@ -200,8 +200,8 @@ object HtmlParser {
 
         // 苏迪移动端表单没有 <form> 标签：字段放在 div#form_body（旧版是 #form-edit）里，
         // 提交地址写在 sfvalidation 的 url 配置里，配合 <base href> 解析。
-        val anchor = FORM_MARKERS.map { html.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: return emptyList()
-        val region = html.substring(anchor)
+        val container = FORM_CONTAINER.find(html) ?: return emptyList()
+        val region = html.substring(container.range.first)
         val rows = rowMeta(region)
         val requiredNames = requiredNames(region)
         val dropped = mutableListOf<FormField>()
@@ -262,13 +262,9 @@ object HtmlParser {
         )
     }
 
-    /** 无 <form> 页面的容器入口，按从新到旧排列。 */
-    private val FORM_MARKERS = listOf(
-        "id=\"form_body\"",
-        "id='form_body'",
-        "id=\"form-edit\"",
-        "id='form-edit'",
-        "id=\"formBody\"",
+    /** 无 <form> 页面的容器入口，保留完整起始标签供文本清理。 */
+    private val FORM_CONTAINER = Regex(
+        """(?is)<div\b[^>]*\s+id\s*=\s*(?:(['"])(?:form_body|form-edit|formBody)\1|(?:form_body|form-edit|formBody)(?=[\s>]))[^>]*>""",
     )
 
     private val ROW_START = Regex("(?is)<div\\s+class=\"[^\"]*mui-input-row[^\"]*\"[^>]*>")
