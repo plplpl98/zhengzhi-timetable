@@ -1,4 +1,4 @@
-# 打包并校验 3.2 发布产物（Windows 版，替代 scripts/package_release.sh）
+﻿# 打包并校验 3.2 发布产物（Windows 版，替代 scripts/package_release.sh）
 # 用法: powershell -ExecutionPolicy Bypass -File scripts/package_release.ps1 -Version 3.2 -VersionCode 34
 [CmdletBinding()]
 param(
@@ -24,9 +24,10 @@ function Assert-Gradle {
 }
 
 function Assert-Badging([string]$apk, [string]$abi) {
-    $badging = & $aapt2 dump badging $apk
+    # 合并成单个字符串：对数组用 -match 会退化为“筛选元素”，判断结果不可靠
+    $badging = (& $aapt2 dump badging $apk) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "aapt2 读取失败: $apk" }
-    $package = ($badging | Select-String '^package: name=').Line
+    $package = ($badging -split "`n" | Select-String '^package: name=').Line
     if ($package -notmatch "versionCode='$VersionCode'" -or $package -notmatch "versionName='$([regex]::Escape($Version))'") {
         throw "$apk 的版本与预期不符: $package"
     }
@@ -40,7 +41,7 @@ function Get-CertDigest([string]$apk) {
     if ($LASTEXITCODE -ne 0) { throw "apksigner 校验失败: $apk`n$lines" }
     $digest = ($lines | Select-String 'SHA-256 digest:' | Select-Object -First 1).Line
     if (-not $digest) { throw "无法读出签名指纹: $apk" }
-    return ($digest -split ':', 2)[1].Trim()
+    return ($digest -split ':')[-1].Trim()
 }
 
 Assert-Gradle
