@@ -4,10 +4,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
 import cn.edu.zzy.timetable.ui.theme.LocalTimetableDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -16,13 +19,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -40,44 +42,49 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import cn.edu.zzy.timetable.data.ClassTimeDefaults
 import cn.edu.zzy.timetable.data.Course
+import cn.edu.zzy.timetable.data.LiveSchedule
 import cn.edu.zzy.timetable.data.SectionTime
 import cn.edu.zzy.timetable.data.TermCalendar
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 
 /** 课程配色：容器色、文字色、左侧色条。 */
 data class CourseColors(val container: Color, val content: Color, val bar: Color)
 
 private val LightCourseSets = listOf(
-    CourseColors(Color(0xFFE7EEFF), Color(0xFF1A4291), Color(0xFF3F6BE0)),
-    CourseColors(Color(0xFFE2F6EC), Color(0xFF1B5E3B), Color(0xFF3FA371)),
-    CourseColors(Color(0xFFFFEBDD), Color(0xFF8A4A16), Color(0xFFE07A32)),
-    CourseColors(Color(0xFFEFE6FF), Color(0xFF56309A), Color(0xFF8B63D9)),
-    CourseColors(Color(0xFFFFE6EE), Color(0xFF8F2F52), Color(0xFFD7658C)),
-    CourseColors(Color(0xFFDFF4F5), Color(0xFF14565C), Color(0xFF2FA6B0)),
-    CourseColors(Color(0xFFFFF4D4), Color(0xFF6C5200), Color(0xFFD1A52A)),
-    CourseColors(Color(0xFFFFE7E3), Color(0xFF8A2B24), Color(0xFFDB6A5F)),
+    CourseColors(Color(0xFFE3EDFA), Color(0xFF315D91), Color(0xFF5281BA)),
+    CourseColors(Color(0xFFEEE7F8), Color(0xFF684C8D), Color(0xFF8B6CB5)),
+    CourseColors(Color(0xFFE3F1E8), Color(0xFF356D4C), Color(0xFF538C69)),
+    CourseColors(Color(0xFFF9EBDD), Color(0xFF925B2C), Color(0xFFB47A47)),
+    CourseColors(Color(0xFFF7E5E9), Color(0xFF925163), Color(0xFFB57387)),
+    CourseColors(Color(0xFFDFF0EF), Color(0xFF326C69), Color(0xFF4C8E87)),
 )
 
 private val DarkCourseSets = listOf(
-    CourseColors(Color(0xFF1B2A4A), Color(0xFFBFD0FF), Color(0xFF7E9CFF)),
-    CourseColors(Color(0xFF17332B), Color(0xFFB7E3D0), Color(0xFF63C9A8)),
-    CourseColors(Color(0xFF3A2818), Color(0xFFFFD2AE), Color(0xFFFF9E58)),
-    CourseColors(Color(0xFF2B2140), Color(0xFFDCC8FF), Color(0xFFB790FF)),
-    CourseColors(Color(0xFF3A1F2A), Color(0xFFFFC9D8), Color(0xFFF278A0)),
-    CourseColors(Color(0xFF153034), Color(0xFFB7E7EC), Color(0xFF5BC8D4)),
-    CourseColors(Color(0xFF332A12), Color(0xFFFFE7A8), Color(0xFFE7C05A)),
-    CourseColors(Color(0xFF3A1F1F), Color(0xFFFFCAC4), Color(0xFFF07F72)),
+    CourseColors(Color(0xFF223449), Color(0xFFC2D9F4), Color(0xFF89ADD5)),
+    CourseColors(Color(0xFF362E45), Color(0xFFDDCFF2), Color(0xFFB19ACD)),
+    CourseColors(Color(0xFF243B30), Color(0xFFC1E2CE), Color(0xFF86B69B)),
+    CourseColors(Color(0xFF433326), Color(0xFFF1D5BB), Color(0xFFD0A479)),
+    CourseColors(Color(0xFF422C35), Color(0xFFF4CBD7), Color(0xFFCC94A6)),
+    CourseColors(Color(0xFF213939), Color(0xFFBEE3E1), Color(0xFF86B9B3)),
 )
 
-fun courseColors(name: String, dark: Boolean): CourseColors {
+fun courseColors(course: Course, dark: Boolean): CourseColors =
+    courseColors(course.name, dark, course.colorIndex)
+
+fun courseColors(name: String, dark: Boolean, index: Int? = null): CourseColors {
     val palette = if (dark) DarkCourseSets else LightCourseSets
-    val hash = name.hashCode()
-    val index = ((hash % palette.size) + palette.size) % palette.size
-    return palette[index]
+    val resolved = index?.takeIf { it in palette.indices } ?: Math.floorMod(name.hashCode(), palette.size)
+    return palette[resolved]
 }
+
+internal fun timetableDays(courses: List<Course>, showWeekend: Boolean): IntRange =
+    if (showWeekend || courses.any { it.day in 6..7 }) 1..7 else 1..5
 
 @Composable
 fun TimetableGrid(
@@ -93,10 +100,12 @@ fun TimetableGrid(
     onOverlapClick: (List<Course>) -> Unit,
     onEmptySlotClick: (CourseSlot) -> Unit,
     today: LocalDate = LocalDate.now(),
+    now: LocalDateTime = LocalDateTime.now(),
+    selectedDay: Int? = null,
 ) {
     val dark = LocalTimetableDarkTheme.current
     val dayCourses = remember(courses) { courses.groupBy { it.day } }
-    val days = if (showWeekend || 6 in dayCourses || 7 in dayCourses) 1..7 else 1..5
+    val days = timetableDays(courses, showWeekend)
     val maxSection = remember(classTimes.size, courses) {
         maxOf(classTimes.size, courses.maxOfOrNull { it.endSection } ?: 0)
     }
@@ -107,19 +116,22 @@ fun TimetableGrid(
     val dates = remember(startDate, week, today) { TermCalendar.weekDates(startDate, week) }
     val todayColumn = dates.indexOf(today) + 1
     val colors = MaterialTheme.colorScheme
-    val lineColor = colors.outlineVariant.copy(alpha = 0.45f)
+    val lineColor = colors.outlineVariant.copy(alpha = 0.30f)
+    val clock = now.toLocalTime()
+    val progress = remember(classTimes, clock) { sectionProgress(classTimes, clock) }
 
-    Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().background(colors.surfaceContainerLow)) {
-            Box(Modifier.width(timeColumnWidth).height(50.dp), contentAlignment = Alignment.Center) {
+    AdaptiveWeekContent(modifier, timeColumnWidth, days.count(), fontScale) { titleSize ->
+        Row(Modifier.fillMaxWidth().background(colors.surface)) {
+            Box(Modifier.width(timeColumnWidth).height((54 * fontScale).dp), contentAlignment = Alignment.Center) {
                 Text("节次", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             days.forEach { day ->
                 DayHeader(
                     day = day,
-                    date = dates.getOrNull(day - 1),
+                    date = dates[day - 1],
                     isToday = day == todayColumn,
-                    modifier = Modifier.weight(1f).then(
+                    selected = selectedDay == day,
+                    modifier = Modifier.weight(1f).height((54 * fontScale).dp).then(
                         if (onDayClick == null) Modifier else Modifier.clickable(
                             onClickLabel = "查看当天课程",
                         ) { onDayClick(day) },
@@ -155,6 +167,12 @@ fun TimetableGrid(
                         dark = dark,
                         lineColor = lineColor,
                         liveKey = liveKey,
+                        date = dates[day - 1],
+                        today = today,
+                        clock = clock,
+                        classTimes = classTimes,
+                        progress = if (day == todayColumn) progress else null,
+                        titleSize = titleSize,
                         onCourseClick = onCourseClick,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
@@ -166,71 +184,70 @@ fun TimetableGrid(
 }
 
 @Composable
+private fun AdaptiveWeekContent(
+    modifier: Modifier,
+    timeColumnWidth: Dp,
+    dayCount: Int,
+    fontScale: Float,
+    content: @Composable ColumnScope.(Int) -> Unit,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        // Keep dates and cells on one scroll surface at large accessibility scales.
+        val minWidth = timeColumnWidth + (45 * fontScale).dp * dayCount
+        val width = maxOf(maxWidth, minWidth)
+        val dayWidth = (width - timeColumnWidth).value / dayCount / fontScale
+        val titleSize = when {
+            dayWidth >= 86f -> 15
+            dayWidth >= 62f -> 14
+            else -> 13
+        }
+        val scroll = rememberScrollState()
+        Column(Modifier.horizontalScroll(scroll, enabled = minWidth > maxWidth).width(width)) {
+            content(titleSize)
+        }
+    }
+}
+
+@Composable
 private fun DayHeader(
     day: Int,
-    date: LocalDate?,
+    date: LocalDate,
     isToday: Boolean,
+    selected: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val background = when {
+        isToday -> colors.primary
+        selected -> colors.primaryContainer
+        else -> Color.Transparent
+    }
+    val ink = when {
+        isToday -> colors.onPrimary
+        selected -> colors.onPrimaryContainer
+        else -> colors.onSurfaceVariant
+    }
     Column(
-        modifier = modifier.padding(vertical = 2.dp),
+        modifier = modifier.padding(2.dp).background(background, RoundedCornerShape(14.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        if (isToday) {
-            Surface(
-                shape = RoundedCornerShape(13.dp),
-                color = colors.primary,
-                modifier = Modifier.width(40.dp).height(46.dp),
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        text = "周${"一二三四五六日"[day - 1]}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onPrimary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = date?.let(TermCalendar::monthDay).orEmpty(),
-                        fontSize = 9.sp,
-                        color = colors.onPrimary.copy(alpha = 0.8f),
-                    )
-                }
-            }
-        } else {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.width(40.dp).height(46.dp),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = "周${"一二三四五六日"[day - 1]}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium,
-                )
-                Text(
-                    text = date?.let(TermCalendar::monthDay).orEmpty(),
-                    fontSize = 9.sp,
-                    color = colors.onSurfaceVariant.copy(alpha = 0.6f),
-                )
-            }
-        }
+        Text(if (isToday) "今天" else "周${"一二三四五六日"[day - 1]}",
+            style = MaterialTheme.typography.labelMedium, color = ink, maxLines = 1)
+        Text(TermCalendar.monthDay(date), fontSize = 13.sp, lineHeight = 18.sp,
+            fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1)
     }
 }
 
 @Composable
 private fun SectionRail(
     sections: Int,
-    cellHeight: androidx.compose.ui.unit.Dp,
+    cellHeight: Dp,
     classTimes: List<SectionTime>,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val groupTint = androidx.compose.ui.graphics.lerp(colors.surfaceContainerLow, colors.primaryContainer, 0.25f)
+    val groupTint = lerp(colors.surfaceContainerLow, colors.primaryContainer, 0.25f)
     Column(modifier.background(colors.surfaceContainerLowest)) {
         for (section in 1..sections) {
             Column(
@@ -243,7 +260,8 @@ private fun SectionRail(
             ) {
                 Text(
                     text = section.toString(),
-                    fontSize = 10.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.onSurfaceVariant.copy(alpha = 0.85f),
                 )
@@ -251,8 +269,8 @@ private fun SectionRail(
                 listOfNotNull(time?.start, time?.end).forEach { label ->
                     Text(
                         text = label,
-                        fontSize = 9.sp,
-                        lineHeight = 11.sp,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
                         softWrap = false,
@@ -271,12 +289,18 @@ private fun DayColumn(
     week: Int,
     onOverlapClick: (List<Course>) -> Unit,
     onEmptySlotClick: (CourseSlot) -> Unit,
-    cellHeight: androidx.compose.ui.unit.Dp,
+    cellHeight: Dp,
     maxSection: Int,
     isToday: Boolean,
     dark: Boolean,
     lineColor: Color,
     liveKey: String?,
+    date: LocalDate,
+    today: LocalDate,
+    clock: LocalTime,
+    classTimes: List<SectionTime>,
+    progress: Float?,
+    titleSize: Int,
     onCourseClick: (Course) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -330,24 +354,27 @@ private fun DayColumn(
         blocks.forEach { block ->
             val course = block.courses.firstOrNull { it.key == liveKey } ?: block.courses.first()
             val overlap = block.courses.size > 1
-            val palette = if (overlap) {
-                CourseColors(colors.secondaryContainer, colors.onSecondaryContainer, colors.secondary)
-            } else courseColors(course.name, dark)
-            val shape = RoundedCornerShape(8.dp)
-            val live = course.key == liveKey
+            val palette = courseColors(course, dark)
+            val shape = RoundedCornerShape(10.dp)
+            val span = block.endSection - block.startSection + 1
+            val status = courseStatus(course, date, today, clock, classTimes, liveKey)
+            val live = status == "进行中"
+            val ended = status == "已结束"
+            val fill = if (ended) lerp(palette.container, colors.surface, 0.36f) else palette.container
             Row(
                 modifier = Modifier
                     .offset(y = cellHeight * (block.startSection - 1))
                     .fillMaxWidth()
-                    .height(cellHeight * (block.endSection - block.startSection + 1))
-                    .padding(horizontal = 1.dp, vertical = 2.dp)
+                    .height(cellHeight * span)
+                    .padding(2.dp)
                     .clip(shape)
-                    .background(palette.container)
+                    .background(fill)
                     .then(
                         if (live) Modifier.border(1.5.dp, palette.bar, shape) else Modifier,
                     )
                     .semantics {
-                        if (live) stateDescription = "上课中"
+                        if (status != null) stateDescription = status
+                        if (overlap) contentDescription = "${block.courses.size} 门课程冲突，${course.name}等"
                     }
                     .clickable(
                         role = Role.Button,
@@ -356,47 +383,58 @@ private fun DayColumn(
                         if (overlap) onOverlapClick(block.courses) else onCourseClick(course)
                     },
             ) {
-                Box(Modifier.width(2.dp).fillMaxHeight().background(palette.bar))
+                Box(Modifier.width(2.dp).fillMaxHeight().background(if (overlap) colors.error else palette.bar))
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 3.dp, vertical = 3.dp),
+                        .padding(horizontal = 2.dp, vertical = 4.dp),
                 ) {
                     if (overlap) {
                         Text(
-                            text = "${block.courses.size} 门",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "冲突×${block.courses.size}",
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = palette.content,
+                            color = colors.error,
                             maxLines = 1,
                         )
                     }
                     Text(
                         text = course.name,
-                        fontSize = 11.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = titleSize.sp,
+                        lineHeight = (titleSize + 3).sp,
+                        fontWeight = FontWeight.Medium,
                         color = palette.content,
-                        maxLines = if (overlap) 1 else if (course.sectionSpan >= 2) 3 else 2,
+                        maxLines = when {
+                            span == 1 && (status != null || overlap || course.room.isNotBlank()) -> 1
+                            span == 1 -> 2
+                            span == 2 -> 3
+                            else -> 5
+                        },
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (!overlap && course.room.isNotBlank()) {
-                        Spacer(Modifier.height(1.dp))
+                    if (course.room.isNotBlank() && (span > 1 || !overlap && status == null)) {
                         Text(
                             text = course.room,
-                            fontSize = 9.sp,
-                            lineHeight = 11.sp,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
                             color = palette.content,
-                            maxLines = if (course.sectionSpan >= 2) 2 else 1,
+                            maxLines = if (span >= 2 && !overlap) 2 else 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (live && block.endSection > block.startSection) {
+                    if (span > 1 && course.teacher.isNotBlank()) {
+                        Text(course.teacher, fontSize = 11.sp, lineHeight = 14.sp,
+                            color = palette.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (status != null) {
                         Spacer(Modifier.weight(1f))
                         Text(
-                            text = "上课中",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = status,
+                            fontSize = if (status == "即将开始" && titleSize == 13) 9.sp else 11.sp,
+                            letterSpacing = 0.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = if (live) FontWeight.Bold else FontWeight.Medium,
                             color = palette.content,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -405,12 +443,54 @@ private fun DayColumn(
                 }
             }
         }
+        if (progress != null) {
+            val marker = colors.primary
+            Canvas(Modifier.fillMaxSize()) {
+                val y = cellHeight.toPx() * progress
+                drawLine(marker.copy(alpha = 0.65f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                drawCircle(marker, 3.dp.toPx(), Offset(3.dp.toPx(), y))
+            }
+        }
+    }
+}
+
+internal fun sectionProgress(times: List<SectionTime>, clock: LocalTime): Float? {
+    for ((index, time) in times.withIndex()) {
+        val start = LiveSchedule.parse(time.start) ?: continue
+        val end = LiveSchedule.parse(time.end) ?: continue
+        if (clock >= start && clock < end) {
+            return index + (clock.toSecondOfDay() - start.toSecondOfDay()).toFloat() /
+                (end.toSecondOfDay() - start.toSecondOfDay())
+        }
+    }
+    return null
+}
+
+internal fun courseStatus(
+    course: Course,
+    date: LocalDate,
+    today: LocalDate,
+    clock: LocalTime,
+    times: List<SectionTime>,
+    liveKey: String?,
+): String? {
+    if (date < today) return "已结束"
+    if (date > today) return null
+    if (course.key == liveKey) return "进行中"
+    val start = LiveSchedule.sectionStart(course, times) ?: return null
+    val end = LiveSchedule.sectionEnd(course, times) ?: return null
+    if (end <= start) return null
+    return when {
+        clock >= end -> "已结束"
+        clock >= start -> "进行中"
+        start.toSecondOfDay() - clock.toSecondOfDay() <= 30 * 60 -> "即将开始"
+        else -> null
     }
 }
 
 // Round once so stacking single rows and placing multi-row blocks use the same pixel grid.
 internal fun androidx.compose.ui.unit.Density.snappedSectionHeight() =
-    (52 * fontScale.coerceAtLeast(1f)).dp.roundToPx().toDp()
+    (66 * fontScale.coerceAtLeast(1f)).dp.roundToPx().toDp()
 
 private fun isShadedSection(section: Int): Boolean = (section - 1) / 2 % 2 == 1
 

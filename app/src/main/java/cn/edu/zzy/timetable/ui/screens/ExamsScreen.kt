@@ -192,23 +192,12 @@ private fun ExamHeader(state: MainUiState, count: Int) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        shape = RoundedCornerShape(24.dp),
-        color = Color.Transparent,
-        shadowElevation = 1.dp,
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = MaterialTheme.shapes.large,
+        color = colors.secondaryContainer,
     ) {
         Box(
-            Modifier
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            colors.secondaryContainer,
-                            colors.secondaryContainer.copy(alpha = 0.7f),
-                            colors.primaryContainer.copy(alpha = 0.4f),
-                        ),
-                    ),
-                )
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+            Modifier.padding(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(

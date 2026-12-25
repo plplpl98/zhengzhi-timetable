@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,13 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,8 +48,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,6 +55,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,7 +71,6 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.edu.zzy.timetable.ui.components.UpdateDialog
-import cn.edu.zzy.timetable.ui.components.GlassNavigationBar
 import cn.edu.zzy.timetable.ui.screens.AppearanceScreen
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +87,24 @@ import java.nio.charset.StandardCharsets
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.runtime.produceState
+import androidx.navigation.compose.*
+import cn.edu.zzy.timetable.ui.screens.StatsScreen
+import cn.edu.zzy.timetable.ui.theme.spacing
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -112,6 +129,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        viewModel.checkLocalTerm()
         val adapter = nfcAdapter ?: return
         runCatching {
             adapter.enableReaderMode(
@@ -219,31 +237,23 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class MainDestination(
-    val tab: MainTab,
-    val label: String,
-    val icon: ImageVector,
-    val title: String = label,
-) {
-    TIMETABLE(MainTab.TIMETABLE, "课表", Icons.Rounded.CalendarMonth, "郑职课表"),
-    EXAMS(MainTab.EXAMS, "考试", Icons.Rounded.Event),
-    // 生活模块暂时隐藏，保留 MainTab.LIFE 与 LifeScreen 以便后续恢复。
-    SETTINGS(MainTab.SETTINGS, "我的", Icons.Rounded.Person),
+internal enum class Page(val label: String, val icon: ImageVector? = null) {
+    WEEK("课程表", Icons.Outlined.CalendarMonth),
+    DAY("日程", Icons.Outlined.EventNote),
+    STATS("统计", Icons.Outlined.BarChart),
+    PROFILE("我的", Icons.Outlined.Person),
+    EXAMS("考试"), APPEARANCE("外观"), LIFE("生活");
+
+    val primary get() = icon != null
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+internal val tabs = Page.entries.filter { it.primary }
+
 @Composable
 private fun AppRoot(viewModel: AppViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
-    val tabState = rememberSaveableStateHolder()
-    var appearanceOpen by rememberSaveable { mutableStateOf(false) }
-    val showAppearance = state.loggedIn && !state.binding && state.tab == MainTab.SETTINGS && appearanceOpen
-    LaunchedEffect(state.loggedIn, state.tab) {
-        if (!state.loggedIn || state.tab != MainTab.SETTINGS) appearanceOpen = false
-    }
-
     LaunchedEffect(state.loggedIn, state.message?.id) {
         val message = state.message
         if (state.loggedIn && message != null) {
@@ -267,10 +277,6 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
         }
     }
 
-    BackHandler(enabled = state.loggedIn && !showAppearance && state.tab != MainTab.TIMETABLE) {
-        viewModel.navigate(MainTab.TIMETABLE)
-    }
-    BackHandler(enabled = showAppearance) { appearanceOpen = false }
     BackHandler(enabled = state.binding) {
         viewModel.cancelBinding()
     }
@@ -292,185 +298,8 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
                     onBackToLocal = viewModel::cancelBinding,
                 )
 
-                else -> Scaffold(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    topBar = {
-                        TopAppBar(
-                            navigationIcon = {
-                                if (showAppearance) IconButton(onClick = { appearanceOpen = false }) {
-                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回我的")
-                                }
-                            },
-                            title = {
-                                Column {
-                                    Text(
-                                        text = if (showAppearance) "外观" else
-                                            MainDestination.entries.firstOrNull { it.tab == state.tab }?.title ?: "郑职课表",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (state.tab == MainTab.TIMETABLE) {
-                                        Text(
-                                            text = if (state.localMode) {
-                                                "手动模式"
-                                            } else {
-                                                state.session?.studentName?.takeIf { it.isNotBlank() }
-                                                    ?: "已登录教务"
-                                            },
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            },
-                            actions = {
-                                if (state.tab == MainTab.TIMETABLE) {
-                                    when {
-                                        state.syncing -> Box(
-                                            modifier = Modifier.size(48.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(22.dp),
-                                                strokeWidth = 2.dp,
-                                            )
-                                        }
-                                        state.localMode -> IconButton(onClick = viewModel::bindAccount) {
-                                            Icon(
-                                                Icons.AutoMirrored.Rounded.Login,
-                                                contentDescription = "登录教务同步",
-                                            )
-                                        }
-                                        else -> IconButton(onClick = viewModel::refresh) {
-                                            Icon(Icons.Rounded.Refresh, contentDescription = "同步课表")
-                                        }
-                                    }
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.background,
-                            ),
-                        )
-                    },
-                    bottomBar = {
-                        if (!useRail && !showAppearance) {
-                            val destinations = MainDestination.entries
-                            GlassNavigationBar(
-                                labels = destinations.map { it.label },
-                                icons = destinations.map { it.icon },
-                                selectedIndex = destinations.indexOfFirst { it.tab == state.tab }.coerceAtLeast(0),
-                                onSelect = { viewModel.navigate(destinations[it].tab) },
-                            )
-                        }
-                    },
-                    snackbarHost = {
-                        SnackbarHost(snackbarHostState) { data ->
-                            val error = state.message?.isError == true
-                            Snackbar(
-                                snackbarData = data,
-                                containerColor = if (error) MaterialTheme.colorScheme.errorContainer
-                                else MaterialTheme.colorScheme.inverseSurface,
-                                contentColor = if (error) MaterialTheme.colorScheme.onErrorContainer
-                                else MaterialTheme.colorScheme.inverseOnSurface,
-                                actionColor = if (error) MaterialTheme.colorScheme.onErrorContainer
-                                else MaterialTheme.colorScheme.inversePrimary,
-                            )
-                        }
-                    },
-                ) { padding ->
-                    Row(Modifier.padding(padding).fillMaxSize()) {
-                        if (useRail && !showAppearance) {
-                            NavigationRail(
-                                modifier = Modifier.fillMaxHeight(),
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    MainDestination.entries.forEach { destination ->
-                                        NavigationRailItem(
-                                            selected = state.tab == destination.tab,
-                                            onClick = { viewModel.navigate(destination.tab) },
-                                            icon = { Icon(destination.icon, contentDescription = null) },
-                                            label = { Text(destination.label, maxLines = 1) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-                            val contentWidth = if (state.tab == MainTab.TIMETABLE) 1080.dp else 680.dp
-                            Box(Modifier.widthIn(max = contentWidth).fillMaxSize()) {
-                                if (showAppearance) {
-                                    AppearanceScreen(state.themeMode, state.themePalette, viewModel::setThemeMode, viewModel::setThemePalette)
-                                } else tabState.SaveableStateProvider(state.tab.name) {
-                                        when (state.tab) {
-                                            MainTab.TIMETABLE -> TimetableScreen(
-                                                state = state,
-                                                onPreviousWeek = viewModel::previousWeek,
-                                                onNextWeek = viewModel::nextWeek,
-                                                onCurrentWeek = viewModel::goToCurrentWeek,
-                                                onRefresh = viewModel::refresh,
-                                                onSelectWeek = viewModel::selectWeek,
-                                                onSaveCourse = viewModel::saveCourse,
-                                                onDeleteCourse = viewModel::deleteCourse,
-                                            )
-
-                                            MainTab.EXAMS -> ExamsScreen(
-                                                state = state,
-                                                onSaveExam = viewModel::saveExam,
-                                                onDeleteExam = viewModel::deleteExam,
-                                            )
-
-                                            MainTab.AFFAIRS -> Unit
-
-                                            MainTab.LIFE -> LifeScreen(
-                                                state = state,
-                                                onRefresh = viewModel::refreshLife,
-                                                onRefreshCaptcha = viewModel::refreshLifeCaptcha,
-                                                onSendSms = viewModel::sendLifeSms,
-                                                onLogin = viewModel::loginLife,
-                                                onToggleDevice = viewModel::toggleLifeDevice,
-                                                onStopActiveDevice = viewModel::stopActiveLifeDevice,
-                                                onForgetActiveDevice = viewModel::forgetActiveLifeDevice,
-                                                onToggleNfcDevice = viewModel::toggleNfcDevice,
-                                                onScannedDevice = viewModel::onScannedDevice,
-                                                onRefreshProducts = viewModel::refreshLifeProducts,
-                                                onSelectProduct = viewModel::selectLifeProduct,
-                                                onCreateOrder = viewModel::createLifeOrder,
-                                                onVerifyOrder = viewModel::verifyLifeOrder,
-                                                onCancelOrder = viewModel::cancelLifeOrder,
-                                                onOpenOfficial = viewModel::openOfficialIlife,
-                                                onClearNfc = viewModel::clearNfc,
-                                                onLogout = viewModel::logoutLife,
-                                            )
-
-                                            MainTab.SETTINGS -> SettingsScreen(
-                                                state = state,
-                                                onSelectTerm = viewModel::selectTerm,
-                                                onSetStartDate = viewModel::setStartDate,
-                                                onToggleWeekend = viewModel::toggleWeekend,
-                                                onRefresh = viewModel::refresh,
-                                                onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
-                                                onLogout = viewModel::logout,
-                                                onBindAccount = viewModel::bindAccount,
-                                                onSaveClassTimes = viewModel::saveClassTimes,
-                                                onSaveWeeks = viewModel::saveWeeksInTerm,
-                                                onRestoreCourse = viewModel::restoreCourse,
-                                                onOpenAppearance = { appearanceOpen = true },
-                                            )
-                                        }
-                                }
-                            }
-                        }
-                    }
-                }
+                else -> MainShell(state, viewModel, snackbarHostState, useRail)
             }
-
             if (state.updateDialogVisible && state.updateAvailable != null) {
                 UpdateDialog(
                     info = state.updateAvailable!!,
@@ -487,7 +316,189 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
 }
 
 @Composable
+private fun MainShell(state: MainUiState, viewModel: AppViewModel, snackbarHostState: SnackbarHostState, useRail: Boolean) {
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val page = entry?.destination?.route?.let { Page.valueOf(it) } ?: Page.WEEK
+    val today by produceState(LocalDate.now()) {
+        while (true) {
+            value = LocalDate.now()
+            delay(60_000)
+        }
+    }
+    var day by rememberSaveable(today.toEpochDay()) { mutableStateOf(today.dayOfWeek.value) }
+    fun open(target: Page) {
+        if (target == page) return
+        nav.navigate(target.name) {
+            launchSingleTop = true
+            if (target.primary) {
+                popUpTo(Page.WEEK.name) { saveState = true }
+                restoreState = true
+            }
+        }
+    }
+    val haptics = LocalHapticFeedback.current
+    // NFC can request the device screen even when it isn't a navigation tab.
+    LaunchedEffect(state.tab) {
+        if (state.tab == MainTab.LIFE) {
+            open(Page.LIFE)
+            viewModel.navigate(MainTab.TIMETABLE)
+        }
+    }
+    val scheme = MaterialTheme.colorScheme
+    val space = MaterialTheme.spacing
+    Scaffold(
+        containerColor = scheme.background,
+        topBar = {
+            Row(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(horizontal = space.screen, vertical = space.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!page.primary) IconButton(onClick = { nav.popBackStack() }) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回")
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(if (page == Page.WEEK) "我的课程" else page.label, style = MaterialTheme.typography.titleLarge)
+                    if (page == Page.WEEK) {
+                        Text(today.format(DateTimeFormatter.ofPattern("M月d日  EEEE", Locale.CHINA)) + "  ·  第${state.currentWeek}周",
+                            style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    }
+                }
+                if (page == Page.WEEK) IconButton(onClick = { open(Page.PROFILE) }) {
+                    Icon(Icons.Outlined.Settings, "打开设置")
+                }
+            }
+        },
+        bottomBar = {
+            if (!useRail && page.primary) NavigationBar(containerColor = scheme.surface, tonalElevation = 0.dp) {
+                tabs.forEach { tab ->
+                    NavigationBarItem(
+                        selected = page == tab, onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            open(tab)
+                        },
+                        icon = { NavIcon(requireNotNull(tab.icon), page == tab) },
+                        label = { Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = scheme.primary,
+                            selectedTextColor = scheme.primary, indicatorColor = scheme.primaryContainer),
+                    )
+                }
+            }
+        },
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { data ->
+                val error = state.message?.isError == true
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = if (error) MaterialTheme.colorScheme.errorContainer
+                    else MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = if (error) MaterialTheme.colorScheme.onErrorContainer
+                    else MaterialTheme.colorScheme.inverseOnSurface,
+                    actionColor = if (error) MaterialTheme.colorScheme.onErrorContainer
+                    else MaterialTheme.colorScheme.inversePrimary,
+                )
+            }
+        },
+    ) { padding ->
+        Row(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
+            if (useRail && page.primary) NavigationRail(containerColor = scheme.surface) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    tabs.forEach { tab ->
+                        NavigationRailItem(selected = page == tab, onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            open(tab)
+                        },
+                            icon = { NavIcon(requireNotNull(tab.icon), page == tab) }, label = { Text(tab.label) },
+                            colors = NavigationRailItemDefaults.colors(selectedIconColor = scheme.primary,
+                                selectedTextColor = scheme.primary, indicatorColor = scheme.primaryContainer))
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                NavHost(nav, startDestination = Page.WEEK.name,
+                    modifier = Modifier.widthIn(max = if (page == Page.WEEK) 1080.dp else 720.dp).fillMaxSize(),
+                    enterTransition = { fadeIn(tween(150)) }, exitTransition = { fadeOut(tween(100)) },
+                ) {
+                    listOf(Page.WEEK, Page.DAY).forEach { destination ->
+                        composable(destination.name) {
+                            TimetableScreen(
+                                agenda = destination == Page.DAY,
+                                selectedDay = day, onSelectDay = { day = it }, onOpenAgenda = { open(Page.DAY) },
+                                state = state,
+                                onPreviousWeek = viewModel::previousWeek,
+                                onNextWeek = viewModel::nextWeek,
+                                onCurrentWeek = viewModel::goToCurrentWeek,
+                                onRefresh = viewModel::refresh,
+                                onSelectWeek = viewModel::selectWeek,
+                                onSaveCourse = viewModel::saveCourse,
+                                onDeleteCourse = viewModel::deleteCourse,
+                            )
+                        }
+                    }
+                    composable(Page.STATS.name) { StatsScreen(state, viewModel::selectWeek) }
+                    composable(Page.APPEARANCE.name) {
+                        AppearanceScreen(state.themeMode, state.themePalette, viewModel::setThemeMode, viewModel::setThemePalette)
+                    }
+                    composable(Page.EXAMS.name) {
+                        ExamsScreen(state, viewModel::saveExam, viewModel::deleteExam)
+                    }
+                    composable(Page.LIFE.name) {
+                        LifeScreen(
+                            state = state,
+                            onRefresh = viewModel::refreshLife,
+                            onRefreshCaptcha = viewModel::refreshLifeCaptcha,
+                            onSendSms = viewModel::sendLifeSms,
+                            onLogin = viewModel::loginLife,
+                            onToggleDevice = viewModel::toggleLifeDevice,
+                            onStopActiveDevice = viewModel::stopActiveLifeDevice,
+                            onForgetActiveDevice = viewModel::forgetActiveLifeDevice,
+                            onToggleNfcDevice = viewModel::toggleNfcDevice,
+                            onScannedDevice = viewModel::onScannedDevice,
+                            onRefreshProducts = viewModel::refreshLifeProducts,
+                            onSelectProduct = viewModel::selectLifeProduct,
+                            onCreateOrder = viewModel::createLifeOrder,
+                            onVerifyOrder = viewModel::verifyLifeOrder,
+                            onCancelOrder = viewModel::cancelLifeOrder,
+                            onOpenOfficial = viewModel::openOfficialIlife,
+                            onClearNfc = viewModel::clearNfc,
+                            onLogout = viewModel::logoutLife,
+                        )
+                    }
+                    composable(Page.PROFILE.name) {
+                        SettingsScreen(
+                            state = state,
+                            onSelectTerm = viewModel::selectTerm,
+                            onDownloadTerm = viewModel::downloadTerm,
+                            onSetStartDate = viewModel::setStartDate,
+                            onToggleWeekend = viewModel::toggleWeekend,
+                            onRefresh = viewModel::refresh,
+                            onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
+                            onLogout = viewModel::logout,
+                            onBindAccount = viewModel::bindAccount,
+                            onForgetPassword = viewModel::forgetPassword,
+                            onSaveClassTimes = viewModel::saveClassTimes,
+                            onSaveWeeks = viewModel::saveWeeksInTerm,
+                            onRestoreCourse = viewModel::restoreCourse,
+                            onOpenAppearance = { open(Page.APPEARANCE) },
+                            onOpenExams = { open(Page.EXAMS) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BootScreen() {
+    val pulse by rememberInfiniteTransition(label = "载入").animateFloat(
+        initialValue = 0.30f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "载入骨架透明度",
+    )
+    val skeleton = MaterialTheme.colorScheme.surfaceContainerHigh
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Surface(
@@ -510,13 +521,24 @@ private fun BootScreen() {
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(18.dp))
-            CircularProgressIndicator(
-                modifier = Modifier.size(24.dp),
-                strokeWidth = 2.5.dp,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            Column(Modifier.fillMaxWidth(0.72f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(3) { Box(Modifier.weight(1f).height(16.dp).background(skeleton.copy(alpha = pulse), RoundedCornerShape(6.dp))) }
+                }
+                repeat(2) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        repeat(3) { Box(Modifier.weight(1f).height(52.dp).background(skeleton.copy(alpha = pulse), RoundedCornerShape(10.dp))) }
+                    }
+                }
+            }
         }
     }
+}
+/** 底部导航 / 侧边导航图标：选中时轻微放大，配合触感确认。 */
+@Composable
+private fun NavIcon(icon: ImageVector, selected: Boolean) {
+    val scale by animateFloatAsState(if (selected) 1.10f else 1f, tween(180), label = "导航图标缩放")
+    Icon(icon, null, Modifier.graphicsLayer { scaleX = scale; scaleY = scale })
 }
 /** 从 Compose 的 Context 包装链里取出 Activity，供支付宝 SDK 调起收银台。 */
 private fun Context.findActivity(): Activity? {

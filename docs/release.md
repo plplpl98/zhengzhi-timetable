@@ -1,41 +1,55 @@
-# 发布流程
+# 发布指南
 
-1. 发布版本为 `1.0`（`versionCode 24`），应用 ID 为 `cn.edu.zzy.timetable`。APK 分为 `arm64-v8a` 与 `armeabi-v7a`，升级安装须使用上一版的签名证书。
-2. 在维护者的发布电脑上准备 JDK 17、Android SDK Platform 35 和签名配置。源码使用 Gradle Wrapper。将 Android SDK Build Tools 的 `aapt`、`apksigner` 和 `7z`、`sha256sum` 加入 PATH。在 Windows 可使用 Git Bash 和 7-Zip 的默认安装路径，也可以用 `SEVEN_ZIP`、`AAPT`、`APKSIGNER` 指定工具。
-3. `keystore.properties` 和发布密钥只留在发布电脑上。更新源需使用可公开获取的 HTTPS 地址，凭据不得写入源码、构建参数、URL 或更新清单。
-4. 等两份已签名的 release APK 构建完成后执行打包命令。
+发布产物放在 `release/<版本号>/`：两个 ABI 的签名 APK、源码 ZIP 和 `SHA256SUMS.txt`。
+
+## 1. 准备版本号
+
+在 `app/build.gradle.kts` 修改 `versionCode` 与 `versionName`（两者必须同时递增，`versionCode` 只增不减），然后同步四处：
+
+1. 根目录 `update.json`：`versionCode`、`versionName`、`downloadUrl` 及两个 ABI 的下载地址、`releaseNotes`。
+2. `CHANGELOG.md` 顶部新增同版本小节。
+3. `scripts/package_release.sh`（Git Bash / Linux）与 `scripts/package_release.ps1`（Windows）的默认参数。
+4. 本指南第 2 步命令里的版本号。
+
+## 2. 校验、构建与打包
 
 ```bash
-./gradlew assembleRelease
-bash scripts/package_release.sh 1.0 24
-(cd release/1.0 && sha256sum -c SHA256SUMS.txt)
+./gradlew testDebugUnitTest lintRelease assembleRelease
+bash scripts/package_release.sh 3.2 34       # Windows 用: powershell -File scripts/package_release.ps1 -Version 3.2 -VersionCode 34
 ```
 
-Windows 也可用 `./gradlew.bat assembleRelease` 构建。打包脚本会校验两份 APK 的应用 ID、实际版本、ABI 和签名，并要求签名证书一致。覆盖安装前，将脚本打印的证书 SHA-256 与上一版发布证书核对。若要同版本重打包，先移走原发布目录。
+脚本会核对：Gradle 版本号与参数一致、`aapt2` 读到的包名/版本/native-code 符合预期、两个 APK 签名证书 SHA-256 相同，最后生成源码 ZIP、`SHA256SUMS.txt`，并复算一遍校验和。
 
-| 产物 | 用途 |
-| --- | --- |
-| `zzy-timetable-1.0-arm64-v8a-release.apk` | ARM 64 位 APK |
-| `zzy-timetable-1.0-armeabi-v7a-release.apk` | ARM 32 位 APK |
-| `zzy-timetable-1.0-source.zip` | 工程源码、Gradle Wrapper 和公开文档 |
-| `SHA256SUMS.txt` | 上述三份文件的 SHA-256 |
+## 3. 提交并打标签
 
-发布源码前查看 ZIP 条目和源码改动，再检查是否误把账号、登录凭据、真实课表或诊断页面写入允许打包的文件。`.scratch/`、签名材料、SDK 配置及构建产物都应留在发布电脑上。源码 ZIP 使用明确的文件清单和应用源码类型，新增公开文件时应同步复核清单。如果用 Git 提交源码，也应复核待提交文件和历史，因为忽略规则仅对未跟踪文件生效。
-
-## 更新清单
-
-应用默认读取本仓库的 `update.json`：
-
-```
-https://raw.githubusercontent.com/plplpl98/zhengzhi-timetable/main/update.json
+```bash
+git add -A
+git commit -m "Release 3.2"
+git tag -a v3.2 -m "郑职课表 3.2"
+git push origin main --tags
 ```
 
-主源不可访问时会自动尝试 jsDelivr 镜像 `https://cdn.jsdelivr.net/gh/plplpl98/zhengzhi-timetable@main/update.json`。
+## 4. 发布到 GitHub
 
-每次发版：
+清单地址来自构建参数 `-PUPDATE_MANIFEST_URL=<URL>`，指向本仓库 `main` 分支的 `update.json`；未传参时应用使用内置默认值。应用先读 `raw.githubusercontent.com`，不可达时自动切 `cdn.jsdelivr.net` 镜像，两者内容都取自本仓库同一份 `update.json`。
 
-1. 在 `zhengzhi-timetable` 仓库创建 Release，上传两份签名 APK。
-2. 修改该仓库的 `update.json`：`versionCode` 递增、更新 `versionName`、两个 ABI 下载地址和 `releaseNotes`。
-3. 匿名获取更新清单并检查 APK 下载地址。
+```bash
+gh release create v3.2 release/3.2/*.apk release/3.2/*-source.zip release/3.2/SHA256SUMS.txt \
+  --title "郑职课表 3.2" --notes-file release/3.2/RELEASE_NOTES.md
+```
 
-根目录 `update.json` 为实际清单，格式见 `docs/update.json.example`。自建清单可以用任意可公开访问的 HTTPS 地址，通过 `UPDATE_MANIFEST_URL` 覆盖；留空会提示未配置。
+发布后确认 `update.json` 里的两个下载地址与 Release 资产名逐字一致，否则应用内下载会 404。
+
+## 5. 应用内更新的边界
+
+`UpdateInstaller` 仅接受指向本仓库 Release 资产、且包名、递增的 `versionCode`、签名证书都与已安装版本一致的 APK。把 `update.json` 换到其他仓库或自建域名时，应用仍能检查并提示新版本，但会拒绝安装，属于预期行为；要支持自建分发，需同时修改 `UpdateInstaller` 的仓库白名单与 `UpdateChecker` 的主源。
+
+## 6. 发布后核验
+
+```bash
+# 匿名下载（不带浏览器 Cookie），确认公开可访问
+curl -fL -o /tmp/a.apk "https://github.com/plplpl98/zhengzhi-timetable/releases/download/v3.2/zzy-timetable-3.2-arm64-v8a-release.apk"
+sha256sum -c <(grep arm64 release/3.2/SHA256SUMS.txt)
+```
+
+再在真机上确认：设置页版本号为 3.2、覆盖安装后课表与设置仍在、更新提示不再出现。

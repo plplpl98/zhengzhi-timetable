@@ -1,52 +1,58 @@
 package cn.edu.zzy.timetable.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import cn.edu.zzy.timetable.data.Course
 import cn.edu.zzy.timetable.data.CourseParser
+import cn.edu.zzy.timetable.ui.theme.LocalTimetableDarkTheme
 
 private enum class WeekMode(val label: String) {
-    ALL("每周"),
-    ODD("单周"),
-    EVEN("双周"),
-    CUSTOM("自定义"),
+    ALL("每周"), ODD("单周"), EVEN("双周"), CUSTOM("自定义"),
+}
+
+private val fieldShape = RoundedCornerShape(12.dp)
+private val weekPart = Regex("""(\d{1,2})(?:[-~－—](\d{1,2}))?周?(?:[(（][单双]周?[)）])?""")
+
+// 教务解析器会容忍残缺数据，手动输入则需要逐段验证，防止悄悄丢掉部分周次。
+internal fun editorWeeks(text: String, maxWeek: Int): Set<Int> {
+    val weeks = sortedSetOf<Int>()
+    for (part in text.filterNot(Char::isWhitespace).split(',', '，', ';', '；')) {
+        val match = weekPart.matchEntire(part) ?: return emptySet()
+        val start = match.groupValues[1].toInt()
+        val end = match.groupValues[2].toIntOrNull() ?: start
+        if (start !in 1..maxWeek || end !in start..maxWeek) return emptySet()
+        val parsed = CourseParser.parseWeeks(part)
+        if (parsed.isEmpty()) return emptySet()
+        weeks.addAll(parsed)
+    }
+    return weeks
 }
 
 data class CourseSlot(val day: Int, val section: Int, val week: Int)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CourseEditorDialog(
     initial: Course?,
@@ -60,330 +66,194 @@ fun CourseEditorDialog(
     val safeMax = maxWeek.coerceIn(1, 30)
     val oddWeeks = remember(safeMax) { (1..safeMax step 2).toSet() }
     val evenWeeks = remember(safeMax) { (2..safeMax step 2).toSet() }
-    var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
-    var teacher by remember(initial) { mutableStateOf(initial?.teacher.orEmpty()) }
-    var room by remember(initial) { mutableStateOf(initial?.room.orEmpty()) }
-    var campus by remember(initial) { mutableStateOf(initial?.campus.orEmpty()) }
-    var day by remember(initial, slot) { mutableIntStateOf(initial?.day ?: slot?.day ?: defaultDay) }
-    var startSection by remember(initial, slot) {
-        mutableIntStateOf(initial?.startSection ?: slot?.section ?: 1)
+    var name by rememberSaveable(initial) { mutableStateOf(initial?.name.orEmpty()) }
+    var teacher by rememberSaveable(initial) { mutableStateOf(initial?.teacher.orEmpty()) }
+    var room by rememberSaveable(initial) { mutableStateOf(initial?.room.orEmpty()) }
+    var campus by rememberSaveable(initial) { mutableStateOf(initial?.campus.orEmpty()) }
+    var note by rememberSaveable(initial) { mutableStateOf(initial?.note.orEmpty()) }
+    var color by rememberSaveable(initial) { mutableStateOf(initial?.colorIndex) }
+    var day by rememberSaveable(initial, slot) { mutableIntStateOf(initial?.day ?: slot?.day ?: defaultDay) }
+    var start by rememberSaveable(initial, slot) { mutableIntStateOf(initial?.startSection ?: slot?.section ?: 1) }
+    var end by rememberSaveable(initial, slot) { mutableIntStateOf(initial?.endSection ?: slot?.section ?: 2) }
+    var mode by rememberSaveable(initial, slot) {
+        mutableStateOf(when {
+            initial == null -> if (slot == null) WeekMode.ALL else WeekMode.CUSTOM
+            initial.weeks.isEmpty() -> WeekMode.ALL
+            initial.weeks == oddWeeks && initial.rawWeeks.contains("单") -> WeekMode.ODD
+            initial.weeks == evenWeeks && initial.rawWeeks.contains("双") -> WeekMode.EVEN
+            else -> WeekMode.CUSTOM
+        })
     }
-    var endSection by remember(initial, slot) {
-        mutableIntStateOf(initial?.endSection ?: slot?.section ?: 2)
+    var customWeeks by rememberSaveable(initial, slot) {
+        mutableStateOf(if (initial == null) slot?.week?.toString().orEmpty()
+            else initial.rawWeeks.takeIf { editorWeeks(it, safeMax) == initial.weeks }
+                ?: initial.weeks.sorted().joinToString(","))
     }
-    var mode by remember(initial, slot) {
-        mutableStateOf(
-            when {
-                initial == null -> if (slot == null) WeekMode.ALL else WeekMode.CUSTOM
-                initial.weeks.isEmpty() -> WeekMode.ALL
-                initial.weeks == oddWeeks && initial.rawWeeks.contains("单") -> WeekMode.ODD
-                initial.weeks == evenWeeks && initial.rawWeeks.contains("双") -> WeekMode.EVEN
-                else -> WeekMode.CUSTOM
-            },
-        )
-    }
-    var customWeeks by remember(initial, slot) {
-        mutableStateOf(
-            if (initial == null) slot?.week?.toString().orEmpty()
-            else initial.rawWeeks.takeIf { CourseParser.parseWeeks(it) == initial.weeks }
-                ?: initial.weeks.sorted().joinToString(","),
-        )
-    }
-    var showErrors by remember { mutableStateOf(false) }
-    val parsedWeeks = remember(customWeeks) { CourseParser.parseWeeks(customWeeks) }
+    var attempted by rememberSaveable { mutableStateOf(false) }
     val weeks = when (mode) {
         WeekMode.ALL -> emptySet()
         WeekMode.ODD -> oddWeeks
         WeekMode.EVEN -> evenWeeks
-        WeekMode.CUSTOM -> parsedWeeks
+        WeekMode.CUSTOM -> remember(customWeeks, safeMax) { editorWeeks(customWeeks, safeMax) }
     }
-    val rawWeeks = when (mode) {
-        WeekMode.ALL -> ""
-        WeekMode.ODD -> "1-$safeMax(单)"
-        WeekMode.EVEN -> "2-$safeMax(双)"
-        WeekMode.CUSTOM -> customWeeks.trim()
+    val weekInvalid = mode != WeekMode.ALL && weeks.isEmpty()
+    val error = when {
+        name.isBlank() -> "请输入课程名称"
+        weekInvalid -> "请输入第 1 至 $safeMax 周内的有效周次"
+        else -> null
     }
-
-    val nameError = showErrors && name.isBlank()
-    val weekError = showErrors && mode == WeekMode.CUSTOM && weeks.isEmpty()
-    val hasWeeks = mode == WeekMode.ALL || weeks.isNotEmpty()
-    val valid = name.isNotBlank() && hasWeeks
-
-    val conflict = remember(day, startSection, endSection, weeks, hasWeeks, existing, initial) {
-        if (!hasWeeks) return@remember null
-        existing.firstOrNull { other ->
-            other.key != initial?.key &&
-                other.day == day &&
-                other.startSection <= endSection &&
-                other.endSection >= startSection &&
-                weekOverlap(other.weeks, weeks)
-        }
+    val conflict = existing.firstOrNull { other ->
+        !weekInvalid && other.key != initial?.key && other.day == day &&
+            other.startSection <= end && other.endSection >= start &&
+            (other.weeks.isEmpty() || weeks.isEmpty() || other.weeks.any { it in weeks })
     }
-
     fun submit() {
-        if (!valid) {
-            showErrors = true
-            return
+        attempted = true
+        if (error != null) return
+        val rawWeeks = if (initial != null && weeks == initial.weeks) initial.rawWeeks else when (mode) {
+            WeekMode.ALL -> ""
+            WeekMode.ODD -> "1-$safeMax(单)"
+            WeekMode.EVEN -> "2-$safeMax(双)"
+            WeekMode.CUSTOM -> customWeeks.trim()
         }
-        val draft = Course(
-            name = name.trim(),
-            teacher = teacher.trim(),
-            room = room.trim(),
-            campus = campus.trim(),
-            day = day,
-            startSection = startSection,
-            endSection = maxOf(startSection, endSection),
-            weeks = weeks,
-            rawWeeks = rawWeeks,
-            courseCode = initial?.courseCode.orEmpty(),
-            uid = initial?.uid.orEmpty(),
-            custom = true,
-        )
-        onConfirm(draft)
+        onConfirm(Course(
+            name = name.trim(), teacher = teacher.trim(), room = room.trim(), campus = campus.trim(),
+            day = day, startSection = start, endSection = end, weeks = weeks, rawWeeks = rawWeeks,
+            courseCode = initial?.courseCode.orEmpty(), uid = initial?.uid.orEmpty(), custom = true,
+            note = note.trim(), colorIndex = color,
+        ))
     }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = if (initial == null) "添加课程" else "编辑课程",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-        },
-        text = {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("课程名称") },
-                    placeholder = { Text("如 高等数学") },
-                    singleLine = true,
-                    isError = nameError,
-                    supportingText = if (nameError) {
-                        { Text("请输入课程名称") }
-                    } else null,
-                    shape = RoundedCornerShape(13.dp),
-                )
-
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "上课时间",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 2.dp),
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    for (d in 1..7) {
-                        FilterChip(
-                            selected = day == d,
-                            onClick = { day = d },
-                            label = { Text("周${"一二三四五六日"[d - 1]}") },
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    SectionStepper(
-                        label = "开始节次",
-                        value = startSection,
-                        onChange = { next ->
-                            startSection = next.coerceIn(1, 20)
-                            if (endSection < startSection) endSection = startSection
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SectionStepper(
-                        label = "结束节次",
-                        value = endSection,
-                        onChange = { next ->
-                            endSection = next.coerceIn(startSection, 20)
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    text = "上课周次",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 2.dp),
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    WeekMode.entries.forEach { item ->
-                        FilterChip(
-                            selected = mode == item,
-                            enabled = item != WeekMode.EVEN || evenWeeks.isNotEmpty(),
-                            onClick = { mode = item },
-                            label = { Text(item.label) },
-                        )
-                    }
-                }
-                if (mode == WeekMode.CUSTOM) {
-                    Spacer(Modifier.height(8.dp))
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.84f).imePadding(), contentAlignment = Alignment.Center) {
+        Surface(Modifier.padding(16.dp).widthIn(max = 560.dp).fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (initial == null) "添加课程" else "编辑课程", style = MaterialTheme.typography.titleLarge)
                     OutlinedTextField(
-                        value = customWeeks,
-                        onValueChange = { customWeeks = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("周次范围") },
-                        placeholder = { Text("如 1-16 或 1-8,10-16") },
-                        singleLine = true,
-                        isError = weekError,
-                        supportingText = {
-                            Text(
-                                when {
-                                    weekError -> "周次格式无法识别"
-                                    weeks.isEmpty() -> "支持 1-16、1-8,10-16、(单)/(双)"
-                                    else -> "共 ${weeks.size} 周"
-                                },
-                            )
+                        value = name, onValueChange = { value ->
+                            name = value
+                            existing.firstOrNull { it.name == value.trim() && it.key != initial?.key }?.let {
+                                color = it.colorIndex
+                            }
                         },
-                        shape = RoundedCornerShape(13.dp),
+                        label = { Text("课程名称") }, singleLine = true, isError = attempted && name.isBlank(),
+                        shape = fieldShape, modifier = Modifier.fillMaxWidth(),
                     )
-                } else {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = when (mode) {
-                            WeekMode.ALL -> "本学期的每一周都上课"
-                            WeekMode.ODD -> "第 1、3、5… 周，共 ${weeks.size} 周"
-                            WeekMode.EVEN -> "第 2、4、6… 周，共 ${weeks.size} 周"
-                            WeekMode.CUSTOM -> ""
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
-                }
-
-                if (conflict != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
-                    ) {
-                        Text(
-                            text = "时间与「${conflict.name}」重叠，仍可保存",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                        )
+                    CourseColorPicker(name.trim(), color) { color = it }
+                    ChoiceField("星期", day, 1..7, { "周${"一二三四五六日"[it - 1]}" }) { day = it }
+                    ColumnOrRow(fontScale) { modifier, first ->
+                        if (first) ChoiceField("开始节次", start, 1..20, { "第 $it 节" }, modifier) {
+                            start = it
+                            end = maxOf(end, it)
+                        } else ChoiceField("结束节次", end, start..20, { "第 $it 节" }, modifier) { end = it }
                     }
+                    Text("上课周次", style = MaterialTheme.typography.titleSmall)
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        SingleChoiceSegmentedButtonRow(Modifier.width((304 * fontScale).dp)) {
+                            WeekMode.entries.forEachIndexed { i, option ->
+                                SegmentedButton(
+                                    selected = mode == option, enabled = option != WeekMode.EVEN || evenWeeks.isNotEmpty(),
+                                    onClick = { mode = option }, icon = {},
+                                    shape = SegmentedButtonDefaults.itemShape(i, WeekMode.entries.size, fieldShape),
+                                ) { Text(option.label) }
+                            }
+                        }
+                    }
+                    if (mode == WeekMode.CUSTOM) {
+                        OutlinedTextField(value = customWeeks, onValueChange = { customWeeks = it },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("周次范围") },
+                            supportingText = { Text("例如 1-8,10-16 或 1-15(单)") },
+                            shape = fieldShape, singleLine = true, isError = attempted && weekInvalid)
+                    }
+                    if (conflict != null) {
+                        Text("时间与「${conflict.name}」重叠，仍可保存", color = MaterialTheme.colorScheme.tertiary,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    EditorField("教师（可选）", teacher) { teacher = it }
+                    EditorField("地点（可选）", room) { room = it }
+                    EditorField("校区（可选）", campus) { campus = it }
+                    OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("备注（可选）") },
+                        minLines = 2, maxLines = 5, shape = fieldShape)
                 }
-
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = teacher,
-                    onValueChange = { teacher = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("教师（可选）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(13.dp),
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = room,
-                    onValueChange = { room = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("地点（可选）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(13.dp),
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = campus,
-                    onValueChange = { campus = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("校区（可选）") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(13.dp),
-                )
+                if (attempted && error != null) {
+                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    TextButton(onClick = onDismiss) { Text("取消") }
+                    Button(onClick = ::submit, shape = fieldShape) { Text("保存") }
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = ::submit) {
-                Text(if (initial == null) "添加" else "保存")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
+        }
+        }
+    }
 }
 
 @Composable
-private fun SectionStepper(
-    label: String,
-    value: Int,
-    onChange: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(13.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(Modifier.padding(vertical = 4.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 12.dp),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = { onChange(value - 1) },
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(
-                        Icons.Rounded.Remove,
-                        contentDescription = "减少",
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Text(
-                    text = value.toString(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-                IconButton(
-                    onClick = { onChange(value + 1) },
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(
-                        Icons.Rounded.Add,
-                        contentDescription = "增加",
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
+private fun ColumnOrRow(fontScale: Float, content: @Composable (Modifier, Boolean) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < (264 * fontScale).dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                content(Modifier.fillMaxWidth(), true)
+                content(Modifier.fillMaxWidth(), false)
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                content(Modifier.weight(1f), true)
+                content(Modifier.weight(1f), false)
             }
         }
     }
 }
 
-private fun weekOverlap(a: Set<Int>, b: Set<Int>): Boolean =
-    a.isEmpty() || b.isEmpty() || a.any { it in b }
+@Composable
+private fun EditorField(label: String, value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, shape = fieldShape)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChoiceField(
+    label: String, value: Int, options: IntRange, format: (Int) -> String,
+    modifier: Modifier = Modifier, onChange: (Int) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(open, { open = it }, modifier) {
+        OutlinedTextField(
+            value = format(value), onValueChange = {}, readOnly = true, label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) }, shape = fieldShape,
+            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+        )
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { item ->
+                DropdownMenuItem(text = { Text(format(item)) }, onClick = {
+                    onChange(item)
+                    open = false
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun CourseColorPicker(name: String, color: Int?, onChange: (Int?) -> Unit) {
+    val dark = LocalTimetableDarkTheme.current
+    val names = listOf("蓝色", "紫色", "绿色", "橙色", "粉色", "青色")
+    Text("课程颜色 · 同名课程同步", style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(selected = color == null, onClick = { onChange(null) }, label = { Text("自动") })
+        names.forEachIndexed { index, label ->
+            val palette = courseColors(name, dark, index)
+            val selected = color == index
+            Box(Modifier.size(48.dp).clip(CircleShape).semantics { contentDescription = label }
+                .selectable(selected, role = Role.RadioButton) { onChange(index) }
+                .padding(6.dp).background(palette.container, CircleShape), Alignment.Center) {
+                if (selected) Icon(Icons.Rounded.Check, null, tint = palette.content)
+                else Box(Modifier.size(16.dp).background(palette.bar, CircleShape))
+            }
+        }
+    }
+}

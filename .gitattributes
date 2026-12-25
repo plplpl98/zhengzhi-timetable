@@ -1,0 +1,24 @@
+# 统一行尾，避免 Windows 上反复出现 "LF will be replaced by CRLF"。
+* text=auto eol=lf
+
+# 二进制资源不做行尾转换与文本 diff
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.jar binary
+*.jks binary
+*.keystore binary
+*.apk binary
+*.zip binary
+*.aar binary
+
+# 保证 Gradle Wrapper 与脚本在 Linux CI 上可执行
+gradlew text eol=lf
+gradlew.bat text eol=crlf
+*.sh text eol=lf
+*.ps1 text eol=crlf

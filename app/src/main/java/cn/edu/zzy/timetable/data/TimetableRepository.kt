@@ -50,6 +50,7 @@ class TimetableRepository(context: Context) {
         baseUrl: String,
         username: String,
         password: String,
+        rememberPassword: Boolean,
         captcha: String?,
         pending: PendingLogin?,
         year: Int,
@@ -104,7 +105,7 @@ class TimetableRepository(context: Context) {
             // 只要登录成功就先落盘，这样课表接口临时故障时不用再登录一次。
             preferences.saveLogin(
                 username = username,
-                password = password,
+                password = password.takeIf { rememberPassword },
                 baseUrl = normalizedBase,
                 sessionCookie = cookie,
                 studentName = timetable?.studentName.orEmpty(),
@@ -169,7 +170,6 @@ class TimetableRepository(context: Context) {
         }
 
         val client = ZfClient(normalizedBase, stored.sessionCookie)
-        var usedPasswordLogin = false
 
         try {
             var timetable: Timetable? = null
@@ -191,7 +191,6 @@ class TimetableRepository(context: Context) {
                     return@withContext SyncOutcome.NeedCaptcha
                 }
                 client.login(stored.username, stored.password, null, page)
-                usedPasswordLogin = true
                 timetable = client.fetchTimetable(year, term)
             }
 
@@ -201,21 +200,12 @@ class TimetableRepository(context: Context) {
                 .withStartDatePreserving(year, term, prior)
                 .mergeCustoms(prior)
             val cookie = client.sessionCookie
-            if (usedPasswordLogin) {
-                preferences.saveLogin(
-                    username = stored.username,
-                    password = stored.password,
-                    baseUrl = normalizedBase,
-                    sessionCookie = cookie,
-                    studentName = finalTimetable.studentName,
-                )
-            } else {
-                preferences.saveSession(
-                    baseUrl = normalizedBase,
-                    sessionCookie = cookie,
-                    studentName = finalTimetable.studentName,
-                )
-            }
+            // Refresh only the session; never restore a password removed during a sync.
+            preferences.saveSession(
+                baseUrl = normalizedBase,
+                sessionCookie = cookie,
+                studentName = finalTimetable.studentName,
+            )
             preferences.saveTimetable(finalTimetable, markSynced = true)
             TodayWidgetProvider.update(appContext)
             SyncOutcome.Success(finalTimetable)

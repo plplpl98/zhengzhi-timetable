@@ -21,6 +21,8 @@ data class Course(
     val courseCode: String = "",
     val uid: String = "",
     val custom: Boolean = false,
+    val note: String = "",
+    val colorIndex: Int? = null,
 ) {
     val sectionSpan: Int get() = (endSection - startSection + 1).coerceAtLeast(1)
 
@@ -47,6 +49,8 @@ data class Course(
         put("courseCode", courseCode)
         put("uid", uid)
         put("custom", custom)
+        put("note", note)
+        colorIndex?.let { put("colorIndex", it) }
     }
 
     companion object {
@@ -73,6 +77,8 @@ data class Course(
                 courseCode = o.optString("courseCode"),
                 uid = o.optString("uid"),
                 custom = o.optBoolean("custom", false),
+                note = o.optString("note"),
+                colorIndex = o.optInt("colorIndex", -1).takeIf { it in 0..5 },
             )
         }
     }
@@ -252,33 +258,28 @@ data class Timetable(
 
     fun withStartDate(date: LocalDate): Timetable = copy(startDate = date.toString())
 
-    /** 新增/编辑课程。编辑教务课程时隐藏原课程，编辑结果作为本地课程保存。 */
+    /** 同名课程共用配色；仅修改备注或配色时，仍保留教务课程的同步身份。 */
     fun upsertCourse(
         original: Course?,
         draft: Course,
         newUid: String = UUID.randomUUID().toString(),
     ): Timetable {
-        val updated = courses.toMutableList()
-        val hidden = hiddenKeys.toMutableSet()
-        if (original == null) {
-            updated += draft.copy(uid = draft.uid.ifBlank { newUid }, custom = true)
-            return copy(courses = updated, hiddenKeys = hidden)
-        }
-        val index = updated.indexOfFirst { it.key == original.key }
-        val hiddenSnapshots = hiddenCourses.toMutableList()
-        if (original.custom) {
-            val replacement = draft.copy(
-                uid = original.uid.ifBlank { draft.uid.ifBlank { newUid } },
-                custom = true,
-            )
-            if (index >= 0) updated[index] = replacement else updated += replacement
-        } else {
-            hidden += original.id
-            if (hiddenSnapshots.none { it.id == original.id }) hiddenSnapshots += original
-            if (index >= 0) updated.removeAt(index)
-            updated += draft.copy(uid = draft.uid.ifBlank { newUid }, custom = true)
-        }
-        return copy(courses = updated, hiddenKeys = hidden, hiddenCourses = hiddenSnapshots)
+        val color = draft.colorIndex ?: if (original?.name != draft.name) {
+            courses.firstOrNull { it.name == draft.name }?.colorIndex
+        } else null
+        fun Course.recolor() = if (name == draft.name) copy(colorIndex = color) else this
+
+        val metadataOnly = original != null && !original.custom &&
+            draft.copy(note = original.note, colorIndex = original.colorIndex, custom = false) == original
+        val base = if (original != null && !original.custom && !metadataOnly) removeCourse(original) else this
+        val updated = base.courses.map { it.recolor() }.toMutableList()
+        val index = updated.indexOfFirst { it.key == original?.key }
+        val replacement = if (metadataOnly) draft.copy(custom = false) else draft.copy(
+            uid = original?.uid.orEmpty().ifBlank { draft.uid.ifBlank { newUid } },
+            custom = true,
+        )
+        if (index >= 0) updated[index] = replacement.recolor() else updated += replacement.recolor()
+        return base.copy(courses = updated, hiddenCourses = base.hiddenCourses.map { it.recolor() })
     }
 
     /** 删除课程。删除教务课程时记录指纹与快照，避免下次同步又回来，并支持恢复。 */
@@ -313,7 +314,14 @@ data class Timetable(
         if (previous == null || previous.year != year || previous.term != term) return this
         val manual = previous.courses.filter { it.custom }
         val hidden = previous.hiddenKeys
-        val synced = courses.filter { !it.custom && it.id !in hidden }
+        val previousById = previous.courses.filterNot { it.custom }.associateBy { it.id }
+        val colors = (previous.hiddenCourses + previous.courses).associate { it.name to it.colorIndex }
+        val synced = courses.filter { !it.custom && it.id !in hidden }.map { course ->
+            course.copy(
+                note = previousById[course.id]?.note ?: course.note,
+                colorIndex = colors[course.name] ?: course.colorIndex,
+            )
+        }
         return copy(
             courses = synced + manual,
             hiddenKeys = hidden,
@@ -424,6 +432,7 @@ data class StoredState(
     val studentName: String = "",
     val selectedYear: Int = 0,
     val selectedTerm: Int = 0,
+    val pinnedTerm: String? = null,
     val timetable: Timetable? = null,
     val showWeekend: Boolean = false,
     val lastSyncAt: Long = 0L,
@@ -447,6 +456,10 @@ data class StoredState(
     val themePalette: ThemePalette = ThemePalette.INDIGO,
 ) {
     val hasCredentials: Boolean get() = username.isNotBlank() && password.isNotBlank()
+    val canOpenTimetable: Boolean get() = localMode || hasCredentials || sessionCookie.isNotBlank() ||
+        (username.isNotBlank() && (timetable != null || termTimetables.isNotEmpty()))
+
+    val cachedTerms: Set<TermOption> get() = termTimetables.values.mapTo(mutableSetOf()) { TermOption(it.year, it.term) }
 
     fun timetableFor(year: Int, term: Int): Timetable? =
         termTimetables[TermOption(year, term).storageKey]

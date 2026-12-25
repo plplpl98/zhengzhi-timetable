@@ -3,10 +3,8 @@ package cn.edu.zzy.timetable.ui.theme
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -19,7 +17,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import cn.edu.zzy.timetable.data.ThemeMode
 import cn.edu.zzy.timetable.data.ThemePalette
@@ -146,13 +143,17 @@ private fun darkColors(palette: ThemePalette): ColorScheme {
     }
 }
 
-private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(7.dp),
-    small = RoundedCornerShape(11.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(30.dp),
-)
+/** 主题与外观预览共用同一路径。动态色随系统资源更新，旧设备使用靛蓝。 */
+@Composable
+fun timetableColorScheme(palette: ThemePalette, darkTheme: Boolean): ColorScheme {
+    if (palette == ThemePalette.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val context = LocalContext.current
+        return if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    }
+    return remember(palette, darkTheme) {
+        if (darkTheme) darkColors(palette) else lightColors(palette)
+    }
+}
 
 @Composable
 fun ZzyTimetableTheme(
@@ -165,20 +166,7 @@ fun ZzyTimetableTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val colorScheme = run {
-        val context = LocalContext.current
-        val dynamic = palette == ThemePalette.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        // 壁纸取色不可用时回退墨蓝，避免 Android 11 及以下出现空白配色。
-        val fallback = if (palette == ThemePalette.DYNAMIC) ThemePalette.INDIGO else palette
-        remember(darkTheme, palette, dynamic, context) {
-            when {
-                dynamic && darkTheme -> dynamicDarkColorScheme(context)
-                dynamic -> dynamicLightColorScheme(context)
-                darkTheme -> darkColors(fallback)
-                else -> lightColors(fallback)
-            }
-        }
-    }
+    val colorScheme = timetableColorScheme(palette, darkTheme)
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {

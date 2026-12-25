@@ -4,6 +4,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp") version "2.0.21-1.0.27"
 }
 
 // 发布签名：keystore.properties 含密码，已被 .gitignore 排除，不要提交。
@@ -28,8 +29,8 @@ android {
         applicationId = "cn.edu.zzy.timetable"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.0"
+        versionCode = 34
+        versionName = "3.2"
 
         // 本项目只面向国内主流真机：armeabi-v7a 与 arm64-v8a（见下方 splits）
         buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
@@ -109,6 +110,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("androidx.navigation:navigation-compose:2.8.5")
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    ksp("androidx.room:room-compiler:2.6.1")
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")

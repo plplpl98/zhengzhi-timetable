@@ -17,16 +17,34 @@ import cn.edu.zzy.timetable.data.ilife.ilifePendingRechargeKey
 import cn.edu.zzy.timetable.data.ilife.ilifeActiveDeviceKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 
 private val Context.appDataStore by preferencesDataStore(name = "zzy_timetable")
+private val termLock = Mutex()
 
 class PreferencesRepository(context: Context) {
 
     private val appContext = context.applicationContext
     private val secureStore = SecureStore()
+    private val terms by lazy { TimetableDatabase.get(appContext).terms() }
+
+    // The widget and activity may start simultaneously. Commit the insert before
+    // retiring old keys; a restart between the two steps cannot overwrite edits.
+    private suspend fun migrateTerms() {
+        val raw = appContext.appDataStore.data.first()
+        if (raw[Keys.TIMETABLES_JSON] == null && raw[Keys.TIMETABLE_JSON] == null) return
+        val legacy = parseTimetables(raw[Keys.TIMETABLES_JSON])
+        raw[Keys.TIMETABLE_JSON]?.let(Timetable::fromJson)?.let { table ->
+            legacy[TermOption(table.year, table.term).storageKey] = table
+        }
+        if (legacy.isEmpty()) return
+        terms.importLegacy(legacy.values.map(::TermRow))
+        edit { it.remove(Keys.TIMETABLES_JSON); it.remove(Keys.TIMETABLE_JSON) }
+    }
 
     suspend fun load(): StoredState = withContext(Dispatchers.IO) {
         val raw = try {
@@ -34,16 +52,14 @@ class PreferencesRepository(context: Context) {
         } catch (_: IOException) {
             emptyPreferences()
         }
-        val timetables = parseTimetables(raw[Keys.TIMETABLES_JSON])
+        val timetables = termLock.withLock {
+            migrateTerms()
+            terms.all().mapNotNull { row -> Timetable.fromJson(row.payload)?.let { row.termKey to it } }.toMap()
+        }
         val selectedYear = raw[Keys.SELECTED_YEAR] ?: 0
         val selectedTerm = raw[Keys.SELECTED_TERM] ?: 0
-        val current = raw[Keys.TIMETABLE_JSON].orEmpty()
-            .takeIf { it.isNotBlank() }
-            ?.let(Timetable::fromJson)
-        val timetable = current
-            ?.takeIf { it.year == selectedYear && it.term == selectedTerm }
-            ?: timetables[TermOption(selectedYear, selectedTerm).storageKey]
-            ?: current
+        val timetable = timetables[TermOption(selectedYear, selectedTerm).storageKey]
+            ?: timetables.values.firstOrNull()?.takeIf { selectedYear == 0 || selectedTerm == 0 }
 
         val ilifePhone = raw[Keys.ILIFE_PHONE].orEmpty()
         val ilifeToken = secureStore.decrypt(raw[Keys.ILIFE_TOKEN].orEmpty()).orEmpty()
@@ -61,6 +77,7 @@ class PreferencesRepository(context: Context) {
             studentName = raw[Keys.STUDENT_NAME].orEmpty(),
             selectedYear = selectedYear,
             selectedTerm = selectedTerm,
+            pinnedTerm = raw[Keys.PINNED_TERM],
             timetable = timetable,
             showWeekend = raw[Keys.SHOW_WEEKEND] ?: false,
             lastSyncAt = raw[Keys.LAST_SYNC_AT] ?: 0L,
@@ -97,32 +114,28 @@ class PreferencesRepository(context: Context) {
     }
 
     suspend fun timetableFor(year: Int, term: Int): Timetable? = withContext(Dispatchers.IO) {
-        val prefs = try {
-            appContext.appDataStore.data.first()
-        } catch (_: IOException) {
-            emptyPreferences()
+        termLock.withLock {
+            migrateTerms()
+            terms.get(TermOption(year, term).storageKey)?.let(Timetable::fromJson)
         }
-        val key = TermOption(year, term).storageKey
-        parseTimetables(prefs[Keys.TIMETABLES_JSON])[key]
-            ?: prefs[Keys.TIMETABLE_JSON].orEmpty()
-                .takeIf { it.isNotBlank() }
-                ?.let(Timetable::fromJson)
-                ?.takeIf { it.year == year && it.term == term }
     }
 
     suspend fun saveLogin(
         username: String,
-        password: String,
+        password: String?,
         baseUrl: String,
         sessionCookie: String,
         studentName: String,
     ) = edit {
         it[Keys.USERNAME] = username
-        it[Keys.PASSWORD] = secureStore.encrypt(password)
+        if (password.isNullOrBlank()) it.remove(Keys.PASSWORD)
+        else it[Keys.PASSWORD] = secureStore.encrypt(password)
         it[Keys.BASE_URL] = baseUrl
         it[Keys.SESSION_COOKIE] = secureStore.encrypt(sessionCookie)
         if (studentName.isNotBlank()) it[Keys.STUDENT_NAME] = studentName
     }
+
+    suspend fun forgetPassword() = edit { it.remove(Keys.PASSWORD) }
 
     suspend fun saveSession(
         baseUrl: String,
@@ -134,17 +147,21 @@ class PreferencesRepository(context: Context) {
         if (studentName.isNotBlank()) it[Keys.STUDENT_NAME] = studentName
     }
 
-    suspend fun saveTimetable(timetable: Timetable, markSynced: Boolean = false) = edit { prefs ->
-        val map = parseTimetables(prefs[Keys.TIMETABLES_JSON])
-        map[TermOption(timetable.year, timetable.term).storageKey] = timetable
-        prefs[Keys.TIMETABLES_JSON] = encodeTimetables(map)
-        prefs[Keys.TIMETABLE_JSON] = timetable.toJson().toString()
-        prefs[Keys.SELECTED_YEAR] = timetable.year
-        prefs[Keys.SELECTED_TERM] = timetable.term
-        if (markSynced) prefs[Keys.LAST_SYNC_AT] = System.currentTimeMillis()
-        if (timetable.studentName.isNotBlank()) {
-            prefs[Keys.STUDENT_NAME] = timetable.studentName
+    suspend fun saveTimetable(timetable: Timetable, markSynced: Boolean = false) = withContext(Dispatchers.IO) {
+        termLock.withLock {
+            migrateTerms()
+            terms.save(TermRow(timetable))
+            edit { prefs ->
+                prefs[Keys.SELECTED_YEAR] = timetable.year
+                prefs[Keys.SELECTED_TERM] = timetable.term
+                if (markSynced) prefs[Keys.LAST_SYNC_AT] = System.currentTimeMillis()
+                if (timetable.studentName.isNotBlank()) prefs[Keys.STUDENT_NAME] = timetable.studentName
+            }
         }
+    }
+
+    suspend fun pinTerm(option: TermOption?) = edit {
+        if (option == null) it.remove(Keys.PINNED_TERM) else it[Keys.PINNED_TERM] = option.storageKey
     }
 
     suspend fun saveSelection(year: Int, term: Int) = edit {
@@ -308,7 +325,10 @@ class PreferencesRepository(context: Context) {
         it[Keys.SKIPPED_UPDATE_VERSION] = versionCode
     }
 
-    suspend fun clearAll() = edit { it.clear() }
+    suspend fun clearAll() = termLock.withLock {
+        terms.clear()
+        edit { it.clear() }
+    }
 
     private suspend fun edit(block: (MutablePreferences) -> Unit) {
         appContext.appDataStore.edit { prefs -> block(prefs) }
@@ -324,12 +344,6 @@ class PreferencesRepository(context: Context) {
         return result
     }
 
-    private fun encodeTimetables(map: Map<String, Timetable>): String {
-        val root = JSONObject()
-        map.forEach { (key, timetable) -> root.put(key, timetable.toJson()) }
-        return root.toString()
-    }
-
     private object Keys {
         val USERNAME = stringPreferencesKey("username")
         val PASSWORD = stringPreferencesKey("password_encrypted")
@@ -338,6 +352,7 @@ class PreferencesRepository(context: Context) {
         val STUDENT_NAME = stringPreferencesKey("student_name")
         val SELECTED_YEAR = intPreferencesKey("selected_year")
         val SELECTED_TERM = intPreferencesKey("selected_term")
+        val PINNED_TERM = stringPreferencesKey("pinned_term")
         val TIMETABLE_JSON = stringPreferencesKey("timetable_json")
         val TIMETABLES_JSON = stringPreferencesKey("timetables_json")
         val SHOW_WEEKEND = booleanPreferencesKey("show_weekend")

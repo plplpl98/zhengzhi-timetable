@@ -7,22 +7,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
 
-/** Translucent tint and a specular rim, without a backdrop capture or blur pass. */
+/** 兼容旧调用；导航与预览面板使用相同的不透明表面和细描边。 */
 @Composable
 fun Modifier.glassPanel(shape: RoundedCornerShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)): Modifier {
     val colors = MaterialTheme.colorScheme
-    val dark = LocalTimetableDarkTheme.current
     return clip(shape)
-        .background(Brush.linearGradient(listOf(
-            colors.primaryContainer.copy(alpha = if (dark) 0.58f else 0.72f),
-            colors.surfaceContainer.copy(alpha = 0.94f),
-            colors.tertiaryContainer.copy(alpha = 0.46f),
-        )))
-        .border(1.dp, Brush.linearGradient(listOf(
-            colors.onSurface.copy(alpha = if (dark) 0.26f else 0.12f),
-            colors.outlineVariant.copy(alpha = 0.28f),
-        )), shape)
+        .background(colors.surface)
+        .border(1.dp, colors.outlineVariant, shape)
 }

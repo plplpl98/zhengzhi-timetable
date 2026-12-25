@@ -1,5 +1,7 @@
 package cn.edu.zzy.timetable
 
+import cn.edu.zzy.timetable.data.TermSync
+
 import android.app.Application
 import android.provider.Settings
 import cn.edu.zzy.timetable.net.UpdateInstaller
@@ -62,6 +64,8 @@ data class MainUiState(
     /** 正在从本地模式进入登录页绑定教务账号。 */
     val binding: Boolean = false,
     val session: SessionInfo? = null,
+    val passwordSaved: Boolean = false,
+    val cachedTerms: Set<TermOption> = emptySet(),
     val timetable: Timetable? = null,
     val selectedYear: Int = 0,
     val selectedTerm: Int = 0,
@@ -101,7 +105,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = TimetableRepository(application)
     private val ilifeRepository = IlifeRepository(application)
     private val affairsRepository by lazy { AffairsRepository(application) }
-    private val initialTerm = TermOption.current()
+    private val initialTerm = TermSync.active(LocalDate.now(), emptyList())
 
     private val _state = MutableStateFlow(
         MainUiState(
@@ -114,6 +118,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private var pendingLogin: TimetableRepository.PendingLogin? = null
     private var syncJob: Job? = null
+    private var lastLocalCheck: LocalDate? = null
     private var skippedUpdateVersion: Long = 0L
     private var lifeSession = 0L
     private var lifeTagRequest = 0L
@@ -125,13 +130,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun boot() {
         viewModelScope.launch {
             val stored = repository.preferences.load()
-            val current = TermOption.current()
+            val current = TermSync.active(LocalDate.now(), stored.termTimetables.values)
             val year = stored.selectedYear.takeIf { it > 0 } ?: current.year
             val term = stored.selectedTerm.takeIf { it > 0 } ?: current.term
             val localMode = stored.localMode
             val timetable = stored.timetable
                 ?: if (localMode) repository.ensureLocalTimetable(year, term) else null
-            val loggedIn = localMode || stored.hasCredentials || stored.sessionCookie.isNotBlank()
+            val loggedIn = stored.canOpenTimetable
             skippedUpdateVersion = stored.skippedUpdateVersion
 
             val selectedWeek = timetable?.let {
@@ -141,6 +146,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _state.value = _state.value.copy(
                 booting = false,
                 loggedIn = loggedIn,
+                passwordSaved = stored.hasCredentials,
+                cachedTerms = stored.cachedTerms,
                 localMode = localMode,
                 binding = false,
                 session = if (loggedIn && !localMode) {
@@ -170,13 +177,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 themePalette = stored.themePalette,
             )
 
-            // 启动时只在本机没有课表时补一次同步，避免每次打开 App 都联网刷新。
-            if (loggedIn && !localMode && timetable == null) {
-                syncWith(year, term, userInitiated = false)
-            }
-            if (System.currentTimeMillis() - stored.lastUpdateCheckAt > UPDATE_CHECK_INTERVAL_MS) {
-                checkForUpdates(manual = false)
-            }
+            checkLocalTerm()
         }
     }
 
@@ -219,7 +220,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 loginError = null,
                 captchaImage = null,
                 tab = MainTab.TIMETABLE,
-                message = UiMessage(text = "已进入手动模式，点右下角 + 添加课程"),
+                message = UiMessage(text = "已进入手动模式，点 + 添加课程"),
             )
         }
     }
@@ -248,7 +249,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun login(baseUrl: String, username: String, password: String, captcha: String?) {
+    fun forgetPassword() {
+        viewModelScope.launch {
+            repository.preferences.forgetPassword()
+            _state.update { it.copy(passwordSaved = false, message = UiMessage(text = "已删除本机教务密码，已缓存课表不受影响")) }
+        }
+    }
+
+    fun login(baseUrl: String, username: String, password: String, captcha: String?, rememberPassword: Boolean) {
         if (_state.value.loginBusy) return
         val user = username.trim()
         val base = baseUrl.trim().ifBlank { BuildConfig.DEFAULT_SCHOOL_URL }
@@ -257,12 +265,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        val existing = _state.value.session
+        if (existing != null && (user != existing.username ||
+                runCatching { ZfClient.normalizeBaseUrl(base) }.getOrNull() != existing.baseUrl)) {
+            _state.update { it.copy(loginError = "重新认证须使用原账号和学校地址。如需更换账号，请先退出并清除原账号数据。") }
+            return
+        }
         _state.value = _state.value.copy(loginBusy = true, loginError = null)
         viewModelScope.launch {
             val outcome = repository.signIn(
                 baseUrl = base,
                 username = user,
                 password = password,
+                rememberPassword = rememberPassword,
                 captcha = captcha,
                 pending = pendingLogin,
                 year = _state.value.selectedYear,
@@ -281,7 +296,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
                 is TimetableRepository.SignInOutcome.Success -> {
                     pendingLogin = null
-                    completeLogin(base, user, outcome)
+                    completeLogin(base, user, outcome, rememberPassword)
                 }
 
                 is TimetableRepository.SignInOutcome.Failed -> {
@@ -319,29 +334,67 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         syncWith(current.selectedYear, current.selectedTerm, userInitiated = true)
     }
 
-    fun selectTerm(option: TermOption) {
+    fun checkLocalTerm() {
+        val current = _state.value
+        if (!current.loggedIn || current.localMode || current.booting || current.binding || current.syncing) return
+        val today = LocalDate.now()
+        if (lastLocalCheck == today) return
+        lastLocalCheck = today
+        openLocalTerm(null)
+    }
+
+    fun selectTerm(option: TermOption) = openLocalTerm(option)
+
+    // Only called by the explicit network confirmation in the semester picker.
+    fun downloadTerm(option: TermOption) {
+        val current = _state.value
+        if (!current.loggedIn || current.localMode || current.syncing || current.binding || current.booting) return
+        _state.value = current.copy(syncing = true)
+        syncJob = viewModelScope.launch {
+            val stored = repository.preferences.load()
+            val result = repository.sync(stored, option.year, option.term)
+            if (result is TimetableRepository.SyncOutcome.Success) {
+                val active = TermSync.active(LocalDate.now(), stored.termTimetables.values)
+                repository.preferences.pinTerm(option.takeUnless { it == active })
+            }
+            applySyncOutcome(result, userInitiated = true, resetWeek = true)
+        }
+    }
+
+    private fun openLocalTerm(requested: TermOption?) {
         val current = _state.value
         if (current.syncing) return
-        if (option.year == current.selectedYear && option.term == current.selectedTerm) return
-
-        if (current.localMode) {
-            viewModelScope.launch {
-                val timetable = repository.ensureLocalTimetable(option.year, option.term)
+        _state.value = current.copy(syncing = true)
+        syncJob = viewModelScope.launch {
+            val stored = repository.preferences.load()
+            val today = LocalDate.now()
+            val option = requested ?: TermSync.cachedTarget(stored, today) ?: run {
+                _state.update { it.copy(syncing = false) }
+                return@launch
+            }
+            val switching = option.year != current.selectedYear || option.term != current.selectedTerm
+            val cached = stored.timetableFor(option.year, option.term)
+            if (cached != null && !current.localMode) {
+                val active = TermSync.active(today, stored.termTimetables.values)
+                repository.preferences.pinTerm(option.takeUnless { it == active })
+            }
+            if (switching && (cached != null || current.localMode)) {
+                val timetable = cached ?: repository.ensureLocalTimetable(option.year, option.term)
                 repository.saveSelection(option.year, option.term)
-                val exams = repository.examsFor(option.year, option.term)
                 _state.value = _state.value.copy(
+                    syncing = false,
+                    cachedTerms = stored.cachedTerms + option,
                     timetable = timetable,
                     selectedYear = option.year,
                     selectedTerm = option.term,
                     selectedWeek = TermCalendar.currentWeek(timetable.startDate, timetable.maxWeek),
-                    exams = exams,
+                    exams = stored.examsFor(option.year, option.term),
                     message = UiMessage(text = "已切换到${option.label}"),
                 )
+            } else {
+                _state.update { it.copy(syncing = false) }
             }
-            return
         }
-
-        syncWith(option.year, option.term, userInitiated = true, resetWeek = true)
     }
 
     fun setStartDate(date: LocalDate) {
@@ -1339,7 +1392,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             pendingLogin = null
             syncJob?.cancelAndJoin()
             repository.logout()
-            val current = TermOption.current()
+            val current = TermSync.active(LocalDate.now(), emptyList())
             _state.value = MainUiState(
                 booting = false,
                 selectedYear = current.year,
@@ -1353,6 +1406,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         baseUrl: String,
         username: String,
         outcome: TimetableRepository.SignInOutcome.Success,
+        rememberPassword: Boolean,
     ) {
         val synced = outcome.timetable
         val timetable = synced ?: _state.value.timetable
@@ -1372,6 +1426,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = _state.value.copy(
             loggedIn = true,
             localMode = false,
+            passwordSaved = rememberPassword,
             binding = false,
             session = SessionInfo(
                 username = username,
@@ -1434,6 +1489,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _state.value = current.copy(
                     syncing = false,
                     timetable = timetable,
+                    cachedTerms = current.cachedTerms + listOfNotNull(
+                        current.timetable?.let { TermOption(it.year, it.term) }, TermOption(timetable.year, timetable.term),
+                    ),
                     selectedYear = timetable.year,
                     selectedTerm = timetable.term,
                     selectedWeek = week,
@@ -1591,7 +1649,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
-        private const val UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
         const val OFFICIAL_ILIFE_PACKAGE = "com.cloudora.android"
     }
 }

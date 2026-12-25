@@ -1,5 +1,9 @@
 package cn.edu.zzy.timetable.ui.screens
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.semantics.Role
+
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
@@ -76,7 +80,7 @@ import cn.edu.zzy.timetable.R
 @Composable
 fun LoginScreen(
     state: MainUiState,
-    onLogin: (baseUrl: String, username: String, password: String, captcha: String?) -> Unit,
+    onLogin: (baseUrl: String, username: String, password: String, captcha: String?, rememberPassword: Boolean) -> Unit,
     onRefreshCaptcha: () -> Unit,
     onSkip: () -> Unit = {},
     onBackToLocal: () -> Unit = {},
@@ -84,6 +88,7 @@ fun LoginScreen(
     val existingSession = state.session.takeIf { state.binding }
     var username by rememberSaveable { mutableStateOf(existingSession?.username.orEmpty()) }
     var password by remember { mutableStateOf("") }
+    var rememberPassword by rememberSaveable { mutableStateOf(state.passwordSaved) }
     var baseUrl by rememberSaveable {
         mutableStateOf(existingSession?.baseUrl ?: BuildConfig.DEFAULT_SCHOOL_URL)
     }
@@ -111,35 +116,14 @@ fun LoginScreen(
         if (!canSubmit) return
         focusManager.clearFocus()
         showPassword = false
-        onLogin(baseUrl.trim(), username, password, captcha.takeIf { it.isNotBlank() })
+        onLogin(baseUrl.trim(), username, password, captcha.takeIf { it.isNotBlank() }, rememberPassword)
     }
 
     Box(
         Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        colorScheme.primaryContainer.copy(alpha = 0.65f),
-                        colorScheme.background,
-                        colorScheme.background,
-                    ),
-                ),
-            ),
+            .background(colorScheme.background),
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawCircle(
-                color = colorScheme.primary.copy(alpha = 0.06f),
-                radius = size.width * 0.55f,
-                center = Offset(size.width * 1.02f, -size.width * 0.1f),
-            )
-            drawCircle(
-                color = colorScheme.tertiary.copy(alpha = 0.05f),
-                radius = size.width * 0.32f,
-                center = Offset(-size.width * 0.05f, size.height * 0.72f),
-            )
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -147,7 +131,7 @@ fun LoginScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 22.dp, vertical = 18.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(18.dp))
@@ -249,6 +233,20 @@ fun LoginScreen(
                             keyboardActions = KeyboardActions(onDone = { submit() }),
                             enabled = !state.loginBusy,
                         )
+
+                        Row(
+                            Modifier.fillMaxWidth().toggleable(rememberPassword, enabled = !state.loginBusy,
+                                role = Role.Checkbox, onValueChange = { rememberPassword = it }).padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Checkbox(checked = rememberPassword, onCheckedChange = null, enabled = !state.loginBusy)
+                            Column {
+                                Text("在本机加密保存教务密码", style = MaterialTheme.typography.bodyMedium)
+                                Text(if (rememberPassword) "登录过期时可自动重新认证" else "仅保留登录会话和课表，过期后需重新登录同步",
+                                    style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
+                            }
+                        }
 
                         if (showCaptcha) {
                             Row(

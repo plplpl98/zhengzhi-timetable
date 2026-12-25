@@ -15,11 +15,11 @@ enum class ThemeMode(val key: String, val label: String) {
 
 /** 主题强调色。 */
 enum class ThemePalette(val key: String, val label: String) {
-    INDIGO("indigo", "墨蓝"),
+    INDIGO("indigo", "靛蓝"),
     JADE("jade", "青碧"),
     SUNSET("sunset", "暖橙"),
     INK("ink", "纯黑"),
-    DYNAMIC("dynamic", "莫奈取色"),
+    DYNAMIC("dynamic", "动态取色"),
     ;
 
     companion object {

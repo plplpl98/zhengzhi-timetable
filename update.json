@@ -1,9 +1,9 @@
 {
-  "versionCode": 24,
-  "versionName": "1.0",
-  "downloadUrl": "https://github.com/plplpl98/zhengzhi-timetable/releases/tag/v1.0-r2",
-  "downloadUrlArm64": "https://github.com/plplpl98/zhengzhi-timetable/releases/download/v1.0-r2/zzy-timetable-1.0-arm64-v8a-release.apk",
-  "downloadUrlArm32": "https://github.com/plplpl98/zhengzhi-timetable/releases/download/v1.0-r2/zzy-timetable-1.0-armeabi-v7a-release.apk",
-  "releaseNotes": "新增考试日期与时间选择，改善课表主题和导航，支持应用内下载更新。",
+  "versionCode": 34,
+  "versionName": "3.2",
+  "downloadUrl": "https://github.com/plplpl98/zhengzhi-timetable/releases/tag/v3.2",
+  "downloadUrlArm64": "https://github.com/plplpl98/zhengzhi-timetable/releases/download/v3.2/zzy-timetable-3.2-arm64-v8a-release.apk",
+  "downloadUrlArm32": "https://github.com/plplpl98/zhengzhi-timetable/releases/download/v3.2/zzy-timetable-3.2-armeabi-v7a-release.apk",
+  "releaseNotes": "新增周次快速选择与课程搜索，下拉即可同步课表；翻周、切周与底栏都有触感反馈，启动页采用骨架占位。",
   "force": false
 }

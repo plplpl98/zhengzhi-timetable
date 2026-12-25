@@ -1,67 +1,72 @@
 package cn.edu.zzy.timetable.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import cn.edu.zzy.timetable.data.ThemePalette
 
-// 深蓝墨色主色 + 青绿辅助，低饱和纸张背景，避免“教务系统风”。
-val AppPrimary = Color(0xFF2257C7)
+// 默认靛蓝；状态颜色独立于可选强调色。
+val AppPrimary = Color(0xFF3949AB)
 val AppOnPrimary = Color(0xFFFFFFFF)
-val AppPrimaryContainer = Color(0xFFDCE4FF)
-val AppOnPrimaryContainer = Color(0xFF0A1B4D)
-val AppSecondary = Color(0xFF2E6A5E)
+val AppPrimaryContainer = Color(0xFFE8EAF6)
+val AppOnPrimaryContainer = Color(0xFF263681)
+val AppSecondary = Color(0xFF52647A)
 val AppOnSecondary = Color(0xFFFFFFFF)
-val AppSecondaryContainer = Color(0xFFD5EFE7)
-val AppOnSecondaryContainer = Color(0xFF0B2823)
-val AppTertiary = Color(0xFFB4542A)
+val AppSecondaryContainer = Color(0xFFE1E9F5)
+val AppOnSecondaryContainer = Color(0xFF243649)
+val AppTertiary = Color(0xFF547D78)
 val AppOnTertiary = Color(0xFFFFFFFF)
-val AppTertiaryContainer = Color(0xFFFFDBCB)
-val AppOnTertiaryContainer = Color(0xFF3A1204)
+val AppTertiaryContainer = Color(0xFFD9EFEB)
+val AppOnTertiaryContainer = Color(0xFF133C38)
 
-val LightBackground = Color(0xFFF7F8FC)
-val LightOnBackground = Color(0xFF171A21)
+val LightBackground = Color(0xFFF6F7FB)
+val LightOnBackground = Color(0xFF202431)
 val LightSurface = Color(0xFFFFFFFF)
-val LightOnSurface = Color(0xFF171A21)
-val LightSurfaceVariant = Color(0xFFE2E4ED)
-val LightOnSurfaceVariant = Color(0xFF44475A)
-val LightOutline = Color(0xFF74778A)
-val LightOutlineVariant = Color(0xFFC5C8D6)
+val LightOnSurface = LightOnBackground
+val LightSurfaceVariant = Color(0xFFEFF1F6)
+val LightOnSurfaceVariant = Color(0xFF707887)
+val LightOutline = Color(0xFFDDE1E9)
+val LightOutlineVariant = LightOutline
 val LightInverseSurface = Color(0xFF2C303A)
 val LightInverseOnSurface = Color(0xFFF1F2F9)
 val LightSurfaceDim = Color(0xFFD9DDE9)
-val LightSurfaceContainerLow = Color(0xFFF2F4FA)
-val LightSurfaceContainer = Color(0xFFECEFF7)
-val LightSurfaceContainerHigh = Color(0xFFE6E9F3)
-val LightSurfaceContainerHighest = Color(0xFFDFE3EF)
+val LightSurfaceContainerLow = Color(0xFFF4F5F9)
+val LightSurfaceContainer = LightSurfaceVariant
+val LightSurfaceContainerHigh = Color(0xFFE9ECF3)
+val LightSurfaceContainerHighest = Color(0xFFE3E6EE)
 
-val DarkPrimary = Color(0xFFB7C6FF)
-val DarkOnPrimary = Color(0xFF102A7A)
-val DarkPrimaryContainer = Color(0xFF24408F)
-val DarkOnPrimaryContainer = Color(0xFFDBE3FF)
-val DarkSecondary = Color(0xFFA9D6C9)
-val DarkOnSecondary = Color(0xFF0B3A31)
-val DarkSecondaryContainer = Color(0xFF2A544B)
-val DarkOnSecondaryContainer = Color(0xFFC5EBE0)
-val DarkTertiary = Color(0xFFFFB59A)
-val DarkOnTertiary = Color(0xFF5A1E08)
-val DarkTertiaryContainer = Color(0xFF7B2F12)
-val DarkOnTertiaryContainer = Color(0xFFFFDBCB)
+val DarkPrimary = Color(0xFFB8C4FF)
+val DarkOnPrimary = Color(0xFF172563)
+val DarkPrimaryContainer = Color(0xFF303C7A)
+val DarkOnPrimaryContainer = Color(0xFFE4E8FF)
+val DarkSecondary = Color(0xFFB9C5D9)
+val DarkOnSecondary = Color(0xFF223144)
+val DarkSecondaryContainer = Color(0xFF394659)
+val DarkOnSecondaryContainer = Color(0xFFE0E9F6)
+val DarkTertiary = Color(0xFFA3D0CA)
+val DarkOnTertiary = Color(0xFF0F3632)
+val DarkTertiaryContainer = Color(0xFF294D49)
+val DarkOnTertiaryContainer = Color(0xFFC3EAE4)
 
-val DarkBackground = Color(0xFF0E1118)
-val DarkOnBackground = Color(0xFFE4E6F0)
-val DarkSurface = Color(0xFF12151D)
-val DarkOnSurface = Color(0xFFE4E6F0)
-val DarkSurfaceVariant = Color(0xFF44475A)
-val DarkOnSurfaceVariant = Color(0xFFC4C6D6)
-val DarkOutline = Color(0xFF8E90A2)
-val DarkOutlineVariant = Color(0xFF3A3D4C)
+val DarkBackground = Color(0xFF121318)
+val DarkOnBackground = Color(0xFFE5E6ED)
+val DarkSurface = Color(0xFF1B1C22)
+val DarkOnSurface = DarkOnBackground
+val DarkSurfaceVariant = Color(0xFF22232B)
+val DarkOnSurfaceVariant = Color(0xFFA4A8B4)
+val DarkOutline = Color(0xFF41434D)
+val DarkOutlineVariant = DarkOutline
 val DarkInverseSurface = Color(0xFFE4E6F0)
 val DarkInverseOnSurface = Color(0xFF2C303A)
 val DarkSurfaceBright = Color(0xFF363B48)
-val DarkSurfaceContainerLowest = Color(0xFF0B0E14)
-val DarkSurfaceContainerLow = Color(0xFF181C25)
-val DarkSurfaceContainer = Color(0xFF1D222C)
-val DarkSurfaceContainerHigh = Color(0xFF272C38)
-val DarkSurfaceContainerHighest = Color(0xFF323744)
+val DarkSurfaceContainerLowest = DarkBackground
+val DarkSurfaceContainerLow = DarkSurface
+val DarkSurfaceContainer = DarkSurfaceVariant
+val DarkSurfaceContainerHigh = Color(0xFF2B2C35)
+val DarkSurfaceContainerHighest = Color(0xFF35363F)
+
+val ColorScheme.success: Color
+    get() = if (surface.luminance() < 0.5f) Color(0xFF95D8B6) else Color(0xFF35765A)
 
 val ErrorLight = Color(0xFFBA1A1A)
 val OnErrorLight = Color(0xFFFFFFFF)

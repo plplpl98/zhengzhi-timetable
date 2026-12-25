@@ -9,14 +9,15 @@ fail() {
 }
 
 (( $# <= 2 )) || fail '用法：bash scripts/package_release.sh [版本号] [versionCode]'
-version=${1:-1.0}
-version_code=${2:-24}
-[[ $version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || fail '版本号必须为数字点分格式。'
+version=${1:-3.0.3}
+version_code=${2:-33}
+[[ $version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?(-r[1-9][0-9]*)?$ ]] || fail '版本号必须为数字点分格式，可选追加 -rN。'
+app_version=${version%%-r*}
 [[ $version_code =~ ^[1-9][0-9]*$ ]] || fail 'versionCode 必须为正整数。'
 
 # 源码与 APK 必须对应同一个版本。
-[[ $(awk '$1 == "versionName" && $2 == "=" { gsub(/["\r]/, "", $3); print $3 }' app/build.gradle.kts) == "$version" ]] ||
-  fail "app/build.gradle.kts 的 versionName 与 $version 不符。"
+[[ $(awk '$1 == "versionName" && $2 == "=" { gsub(/["\r]/, "", $3); print $3 }' app/build.gradle.kts) == "$app_version" ]] ||
+  fail "app/build.gradle.kts 的 versionName 与 $app_version 不符。"
 [[ $(awk '$1 == "versionCode" && $2 == "=" { gsub(/\r/, "", $3); print $3 }' app/build.gradle.kts) == "$version_code" ]] ||
   fail "app/build.gradle.kts 的 versionCode 与 $version_code 不符。"
 
@@ -24,7 +25,11 @@ seven_zip=${SEVEN_ZIP:-7z}
 if [[ -z ${SEVEN_ZIP:-} ]] && ! command -v "$seven_zip" >/dev/null 2>&1; then
   seven_zip='C:/Program Files/7-Zip/7z.exe'
 fi
-for tool in "$seven_zip" "${AAPT:-aapt}" "${APKSIGNER:-apksigner}" sha256sum; do
+signer_cmd=("${APKSIGNER:-apksigner}")
+if [[ ${APKSIGNER:-} == *.bat && -f ${APKSIGNER%/*}/lib/apksigner.jar ]]; then
+  signer_cmd=(java -jar "${APKSIGNER%/*}/lib/apksigner.jar")
+fi
+for tool in "$seven_zip" "${AAPT:-aapt}" "${signer_cmd[0]}" sha256sum; do
   command -v "$tool" >/dev/null 2>&1 || fail "找不到发布工具：$tool"
 done
 
@@ -48,11 +53,11 @@ for abi in "${abis[@]}"; do
 
   badging=$("${AAPT:-aapt}" dump badging "$stage/$artifact") || fail "无法读取 APK 元数据：$apk"
   badging=${badging//$'\r'/}
-  [[ $badging == *"package: name='cn.edu.zzy.timetable' versionCode='$version_code' versionName='$version'"* ]] ||
-    fail "APK 应为 cn.edu.zzy.timetable $version ($version_code)：$apk"
+  [[ $badging == *"package: name='cn.edu.zzy.timetable' versionCode='$version_code' versionName='$app_version'"* ]] ||
+    fail "APK 应为 cn.edu.zzy.timetable $app_version ($version_code)：$apk"
   [[ $'\n'$badging$'\n' == *$'\n'"native-code: '$abi'"$'\n'* ]] || fail "APK 的原生库 ABI 与 $abi 不符：$apk"
 
-  certificates=$("${APKSIGNER:-apksigner}" verify --print-certs "$stage/$artifact") || fail "APK 签名校验失败：$apk"
+  certificates=$("${signer_cmd[@]}" verify --print-certs "$stage/$artifact") || fail "APK 签名校验失败：$apk"
   digest=$(awk '/certificate SHA-256 digest:/{ gsub(/\r/, "", $NF); print tolower($NF) }' <<< "$certificates" | sort -u)
   [[ $digest =~ ^[0-9a-f]{64}$ ]] || fail "APK 必须有一个可识别的签名证书：$apk"
   [[ -z $signer || $digest == "$signer" ]] || fail '两个 ABI APK 的签名证书必须一致。'
