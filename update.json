@@ -1,9 +1,9 @@
 {
   "versionCode": 100,
   "versionName": "1.0",
-  "downloadUrl": "https://github.com/plplpl98/School/releases/tag/v1.0",
-  "downloadUrlArm64": "https://github.com/plplpl98/School/releases/download/v1.0/zzy-timetable-1.0-arm64-v8a-release.apk",
-  "downloadUrlArm32": "https://github.com/plplpl98/School/releases/download/v1.0/zzy-timetable-1.0-armeabi-v7a-release.apk",
+  "downloadUrl": "https://github.com/plplpl98/zhengzhi-timetable/releases/tag/v1.0",
+  "downloadUrlArm64": "https://github.com/plplpl98/zhengzhi-timetable/releases/download/v1.0/zzy-timetable-1.0-arm64-v8a-release.apk",
+  "downloadUrlArm32": "https://github.com/plplpl98/zhengzhi-timetable/releases/download/v1.0/zzy-timetable-1.0-armeabi-v7a-release.apk",
   "releaseNotes": "首发版本：默认进入今日课表，包含周课表、课程搜索、考试记录、桌面小组件与应用内更新。",
   "force": false
 }

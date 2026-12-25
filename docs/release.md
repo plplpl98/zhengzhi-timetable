@@ -10,7 +10,7 @@
 2. `CHANGELOG.md` 顶部新增同版本小节。
 3. 本指南第 2、3、4 步命令里的版本号与 `versionCode`。
 
-`GITHUB_REPO`（默认 `plplpl98/School`）决定更新源与安装白名单，换仓库时改 `app/build.gradle.kts` 里的默认值，或用 `-PGITHUB_REPO=<owner>/<repo>` 覆盖。
+`GITHUB_REPO`（默认 `plplpl98/zhengzhi-timetable`）决定更新源与安装白名单，换仓库时改 `app/build.gradle.kts` 里的默认值，或用 `-PGITHUB_REPO=<owner>/<repo>` 覆盖。
 
 ## 2. 校验、构建与打包
 
@@ -32,7 +32,7 @@ git push origin main --tags
 
 ## 4. 发布到 GitHub
 
-应用默认把 `https://api.github.com/repos/plplpl98/School/releases/latest` 当作更新清单；也可以用构建参数 `-PUPDATE_MANIFEST_URL=<URL>` 指向自建的 `update.json`（同结构，见 `docs/update.json.example`）。手动 `update.json` 只需 `browser_download_url` 与资产名一致，应用优先按 ABI 匹配资产。
+应用默认把 `https://api.github.com/repos/plplpl98/zhengzhi-timetable/releases/latest` 当作更新清单；也可以用构建参数 `-PUPDATE_MANIFEST_URL=<URL>` 指向自建的 `update.json`（同结构，见 `docs/update.json.example`）。手动 `update.json` 只需 `browser_download_url` 与资产名一致，应用优先按 ABI 匹配资产。
 
 ```bash
 gh release create v1.0 release/1.0/*.apk release/1.0/*-source.zip release/1.0/SHA256SUMS.txt \
@@ -47,10 +47,10 @@ gh release create v1.0 release/1.0/*.apk release/1.0/*-source.zip release/1.0/SH
 
 ```bash
 # 1) 确认 Release 资产公开可下载
-curl -fL -o /tmp/a.apk "https://github.com/plplpl98/School/releases/download/v1.0/zzy-timetable-1.0-arm64-v8a-release.apk"
+curl -fL -o /tmp/a.apk "https://github.com/plplpl98/zhengzhi-timetable/releases/download/v1.0/zzy-timetable-1.0-arm64-v8a-release.apk"
 
 # 2) 确认更新接口返回本版本与两个资产
-curl -s https://api.github.com/repos/plplpl98/School/releases/latest | grep -E '"tag_name"|browser_download_url'
+curl -s https://api.github.com/repos/plplpl98/zhengzhi-timetable/releases/latest | grep -E '"tag_name"|browser_download_url'
 
 # 3) 核对校验和
 sha256sum -c --ignore-missing release/1.0/SHA256SUMS.txt

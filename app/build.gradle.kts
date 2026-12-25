@@ -19,7 +19,7 @@ val keystoreProperties = Properties().apply {
 val githubRepo = (project.findProperty("GITHUB_REPO") as String?)
     .orEmpty()
     .trim()
-    .ifBlank { "plplpl98/School" }
+    .ifBlank { "plplpl98/zhengzhi-timetable" }
 
 /**
  * 更新清单地址。留空时自动使用 GitHub Release API（仓库已公开，匿名可读），

@@ -2,7 +2,7 @@
 
 郑州职业技术学院非官方 Android 课表工具。默认打开今日课表，支持教务同步，也可跳过登录，在本机手动管理课表与考试。
 
-[下载 v1.0](https://github.com/plplpl98/School/releases/latest) · [更新记录](CHANGELOG.md) · [参与贡献](CONTRIBUTING.md) · [发布与签名](docs/release.md)
+[下载 v1.0](https://github.com/plplpl98/zhengzhi-timetable/releases/latest) · [更新记录](CHANGELOG.md) · [参与贡献](CONTRIBUTING.md) · [发布与签名](docs/release.md)
 
 | 周课表 | 深色 | 横屏 | 品牌 |
 | --- | --- | --- | --- |
@@ -22,7 +22,7 @@
 
 ## 安装
 
-到 [Releases](https://github.com/plplpl98/School/releases/latest) 下载 `arm64-v8a`（多数现代手机）或 `armeabi-v7a`（仅支持 32 位 ARM 的设备）安装包，手机浏览器下载后按提示安装，可直接覆盖旧版同名应用。`SHA256SUMS.txt` 可用于核对下载完整性。
+到 [Releases](https://github.com/plplpl98/zhengzhi-timetable/releases/latest) 下载 `arm64-v8a`（多数现代手机）或 `armeabi-v7a`（仅支持 32 位 ARM 的设备）安装包，手机浏览器下载后按提示安装，可直接覆盖旧版同名应用。`SHA256SUMS.txt` 可用于核对下载完整性。
 
 ## 构建
 
@@ -36,6 +36,6 @@ Windows 使用 `gradlew.bat`。签名发布见 [发布指南](docs/release.md)�
 
 ## 数据与更新
 
-课表、考试与设置保存在设备上；主动同步时连接所配置的教务服务，账号密码与 Cookie 经 Android Keystore 加密后才落盘。更新检查默认请求 `https://api.github.com/repos/plplpl98/School/releases/latest`，也可用构建参数 `-PGITHUB_REPO`、`-PUPDATE_MANIFEST_URL` 覆盖。
+课表、考试与设置保存在设备上；主动同步时连接所配置的教务服务，账号密码与 Cookie 经 Android Keystore 加密后才落盘。更新检查默认请求 `https://api.github.com/repos/plplpl98/zhengzhi-timetable/releases/latest`，也可用构建参数 `-PGITHUB_REPO`、`-PUPDATE_MANIFEST_URL` 覆盖。
 
 请勿在公开反馈中附带学号、密码、Cookie 或真实课表；安全问题见 [SECURITY.md](SECURITY.md)。
