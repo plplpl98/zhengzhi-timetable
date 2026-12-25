@@ -15,9 +15,20 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+/** 内置更新源仓库：默认指向本仓库，构建时可用 -PGITHUB_REPO=owner/repo 覆盖。 */
+val githubRepo = (project.findProperty("GITHUB_REPO") as String?)
+    .orEmpty()
+    .trim()
+    .ifBlank { "plplpl98/School" }
+
+/**
+ * 更新清单地址。留空时自动使用 GitHub Release API（仓库已公开，匿名可读），
+ * 因此打包不再需要手工传 -PUPDATE_MANIFEST_URL。
+ */
 val updateManifestUrl = (project.findProperty("UPDATE_MANIFEST_URL") as String?)
     .orEmpty()
     .trim()
+    .ifBlank { "https://api.github.com/repos/$githubRepo/releases/latest" }
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
 
@@ -29,11 +40,12 @@ android {
         applicationId = "cn.edu.zzy.timetable"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "3.2"
+        versionCode = 100
+        versionName = "1.0"
 
         // 本项目只面向国内主流真机：armeabi-v7a 与 arm64-v8a（见下方 splits）
         buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
+        buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
         buildConfigField("String", "DEFAULT_SCHOOL_URL", "\"https://jw.zzy.edu.cn\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

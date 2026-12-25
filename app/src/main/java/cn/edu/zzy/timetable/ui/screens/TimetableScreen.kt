@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -15,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -126,14 +128,12 @@ fun TimetableScreen(
         } else {
             val heading: @Composable () -> Unit = {
                 WeekNavigation(
-                    term = TermOption(timetable.year, timetable.term).label,
                     week = week,
                     maxWeek = state.maxWeek,
                     currentTermWeek = state.currentWeek,
                     onPreviousWeek = onPreviousWeek,
                     onNextWeek = onNextWeek,
                     onToday = goToday,
-                    onExport = { exportWeek = week },
                     onAdd = { edit() },
                     onOpenWeekPicker = { weekPickerOpen = true },
                     onSearch = { searchOpen = true },
@@ -144,6 +144,9 @@ fun TimetableScreen(
                     heading()
                     AgendaDates(dates, today, selectedDay, onSelectDay)
                     val date = dates[selectedDay - 1]
+                    if (date == today) {
+                        NextCourseCard(currentOrNext, todaySchedule.isNotEmpty(), now) { detail = it }
+                    }
                     val courses = weekCourses.filter { it.day == selectedDay }
                     DayAgenda(date, courses, state.classTimes, now, { detail = it }, { edit() })
                 }
@@ -163,14 +166,10 @@ fun TimetableScreen(
                 val summary: @Composable (Modifier) -> Unit = { modifier ->
                     Column(modifier.verticalScroll(rememberScrollState())) {
                         heading()
-                        if (today in dates) {
-                            NextCourseCard(currentOrNext, todaySchedule.isNotEmpty(), now) { detail = it }
-                        } else {
-                            Text("${TermCalendar.dateRange(timetable.startDate, week)}  ·  ${weekCourses.size} 堂课",
-                                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Spacer(Modifier.height(20.dp))
+                        Text("${TermCalendar.dateRange(timetable.startDate, week)}  ·  ${weekCourses.size} 堂课",
+                            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
                 val grid: @Composable (Modifier) -> Unit = { modifier ->
@@ -296,64 +295,80 @@ fun TimetableScreen(
 
 @Composable
 private fun WeekNavigation(
-    term: String,
     week: Int,
     maxWeek: Int,
     currentTermWeek: Int,
     onPreviousWeek: () -> Unit,
     onNextWeek: () -> Unit,
     onToday: () -> Unit,
-    onExport: () -> Unit,
     onAdd: () -> Unit,
     onOpenWeekPicker: () -> Unit,
     onSearch: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(term, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            TextButton(onClick = onToday) { Text("回今天") }
-            IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, "搜索课程") }
-            FilledIconButton(onClick = onAdd) { Icon(Icons.Rounded.Add, "添加课程") }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onPreviousWeek()
-            }, enabled = week > 1) {
-                Icon(Icons.Rounded.ChevronLeft, "上一周")
-            }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Surface(
-                    onClick = onOpenWeekPicker,
-                    shape = RoundedCornerShape(50),
-                    color = colors.surfaceContainerHigh,
-                    contentColor = colors.onSurface,
-                    modifier = Modifier.semantics {
-                        contentDescription = "切换教学周，当前第 $week 周，共 $maxWeek 周"
-                        stateDescription = if (week == currentTermWeek) "当前周" else "非当前周"
-                    },
-                ) {
-                    Row(
-                        Modifier.padding(start = 16.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Crossfade(targetState = week, animationSpec = tween(150), label = "教学周") { number ->
-                            Text("第 $number 周", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                        Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
-                    }
+            },
+            enabled = week > 1,
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(Icons.Rounded.ChevronLeft, "上一周", Modifier.size(22.dp))
+        }
+        Surface(
+            onClick = onOpenWeekPicker,
+            shape = RoundedCornerShape(50),
+            color = colors.surfaceContainerHigh,
+            contentColor = colors.onSurface,
+            modifier = Modifier.semantics {
+                contentDescription = "切换教学周，当前第 $week 周，共 $maxWeek 周"
+                stateDescription = if (week == currentTermWeek) "当前周" else "非当前周"
+            },
+        ) {
+            Row(
+                Modifier.padding(start = 14.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Crossfade(targetState = week, animationSpec = tween(150), label = "教学周") { number ->
+                    Text("第 $number 周", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 }
+                Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
             }
-            IconButton(onClick = {
+        }
+        IconButton(
+            onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onNextWeek()
-            }, enabled = week < maxWeek) {
-                Icon(Icons.Rounded.ChevronRight, "下一周")
-            }
-            IconButton(onClick = onExport) { Icon(Icons.Rounded.Image, "导出图片") }
+            },
+            enabled = week < maxWeek,
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(Icons.Rounded.ChevronRight, "下一周", Modifier.size(22.dp))
+        }
+        if (week != currentTermWeek && currentTermWeek in 1..maxWeek) {
+            Text(
+                text = "回本周",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onToday)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = onSearch, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.Rounded.Search, "搜索课程", Modifier.size(20.dp))
+        }
+        FilledIconButton(onClick = onAdd, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.Rounded.Add, "添加课程", Modifier.size(20.dp))
         }
     }
 }
@@ -531,7 +546,7 @@ private fun CourseDetailSheet(
             DetailRow(Icons.Rounded.AccessTime, "时间", "周${"一二三四五六日"[course.day - 1]}  ${LiveSchedule.rangeText(course, times)}  ${sectionText(course)}")
             DetailRow(Icons.Rounded.CalendarMonth, "周次", weeksText(course))
             if (course.courseCode.isNotBlank()) DetailRow(Icons.Rounded.Tag, "课程代码", course.courseCode)
-            DetailRow(Icons.Rounded.Notes, "备注", course.note.ifBlank { "暂无备注" })
+            DetailRow(Icons.AutoMirrored.Rounded.Notes, "备注", course.note.ifBlank { "暂无备注" })
             HorizontalDivider()
             Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = onEdit, modifier = Modifier.weight(1f)) {

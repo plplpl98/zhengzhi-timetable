@@ -77,8 +77,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import cn.edu.zzy.timetable.ui.screens.ExamsScreen
-import cn.edu.zzy.timetable.ui.screens.LifeScreen
 import cn.edu.zzy.timetable.ui.screens.LoginScreen
+import cn.edu.zzy.timetable.ui.screens.AccountScreen
 import cn.edu.zzy.timetable.ui.screens.SettingsScreen
 import cn.edu.zzy.timetable.ui.screens.TimetableScreen
 import cn.edu.zzy.timetable.ui.theme.ZzyTimetableTheme
@@ -238,11 +238,11 @@ class MainActivity : ComponentActivity() {
 }
 
 internal enum class Page(val label: String, val icon: ImageVector? = null) {
+    DAY("今日课表", Icons.Outlined.Today),
     WEEK("课程表", Icons.Outlined.CalendarMonth),
-    DAY("日程", Icons.Outlined.EventNote),
     STATS("统计", Icons.Outlined.BarChart),
     PROFILE("我的", Icons.Outlined.Person),
-    EXAMS("考试"), APPEARANCE("外观"), LIFE("生活");
+    EXAMS("考试"), APPEARANCE("外观"), ACCOUNT("账号与安全");
 
     val primary get() = icon != null
 }
@@ -319,7 +319,7 @@ private fun AppRoot(viewModel: AppViewModel = viewModel()) {
 private fun MainShell(state: MainUiState, viewModel: AppViewModel, snackbarHostState: SnackbarHostState, useRail: Boolean) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
-    val page = entry?.destination?.route?.let { Page.valueOf(it) } ?: Page.WEEK
+    val page = entry?.destination?.route?.let { Page.valueOf(it) } ?: Page.DAY
     val today by produceState(LocalDate.now()) {
         while (true) {
             value = LocalDate.now()
@@ -332,19 +332,13 @@ private fun MainShell(state: MainUiState, viewModel: AppViewModel, snackbarHostS
         nav.navigate(target.name) {
             launchSingleTop = true
             if (target.primary) {
-                popUpTo(Page.WEEK.name) { saveState = true }
+                popUpTo(Page.DAY.name) { saveState = true }
                 restoreState = true
             }
         }
     }
     val haptics = LocalHapticFeedback.current
-    // NFC can request the device screen even when it isn't a navigation tab.
-    LaunchedEffect(state.tab) {
-        if (state.tab == MainTab.LIFE) {
-            open(Page.LIFE)
-            viewModel.navigate(MainTab.TIMETABLE)
-        }
-    }
+    // 1.0 起学工与生活服务在界面隐藏，代码保留，此处不再有隐藏入口。
     val scheme = MaterialTheme.colorScheme
     val space = MaterialTheme.spacing
     Scaffold(
@@ -360,12 +354,12 @@ private fun MainShell(state: MainUiState, viewModel: AppViewModel, snackbarHostS
                 }
                 Column(Modifier.weight(1f)) {
                     Text(if (page == Page.WEEK) "我的课程" else page.label, style = MaterialTheme.typography.titleLarge)
-                    if (page == Page.WEEK) {
+                    if (page == Page.WEEK || page == Page.DAY) {
                         Text(today.format(DateTimeFormatter.ofPattern("M月d日  EEEE", Locale.CHINA)) + "  ·  第${state.currentWeek}周",
                             style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                     }
                 }
-                if (page == Page.WEEK) IconButton(onClick = { open(Page.PROFILE) }) {
+                if (page == Page.WEEK || page == Page.DAY) IconButton(onClick = { open(Page.PROFILE) }) {
                     Icon(Icons.Outlined.Settings, "打开设置")
                 }
             }
@@ -416,7 +410,7 @@ private fun MainShell(state: MainUiState, viewModel: AppViewModel, snackbarHostS
                 }
             }
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-                NavHost(nav, startDestination = Page.WEEK.name,
+                NavHost(nav, startDestination = tabs.first().name,
                     modifier = Modifier.widthIn(max = if (page == Page.WEEK) 1080.dp else 720.dp).fillMaxSize(),
                     enterTransition = { fadeIn(tween(150)) }, exitTransition = { fadeOut(tween(100)) },
                 ) {
@@ -443,26 +437,12 @@ private fun MainShell(state: MainUiState, viewModel: AppViewModel, snackbarHostS
                     composable(Page.EXAMS.name) {
                         ExamsScreen(state, viewModel::saveExam, viewModel::deleteExam)
                     }
-                    composable(Page.LIFE.name) {
-                        LifeScreen(
+                    composable(Page.ACCOUNT.name) {
+                        AccountScreen(
                             state = state,
-                            onRefresh = viewModel::refreshLife,
-                            onRefreshCaptcha = viewModel::refreshLifeCaptcha,
-                            onSendSms = viewModel::sendLifeSms,
-                            onLogin = viewModel::loginLife,
-                            onToggleDevice = viewModel::toggleLifeDevice,
-                            onStopActiveDevice = viewModel::stopActiveLifeDevice,
-                            onForgetActiveDevice = viewModel::forgetActiveLifeDevice,
-                            onToggleNfcDevice = viewModel::toggleNfcDevice,
-                            onScannedDevice = viewModel::onScannedDevice,
-                            onRefreshProducts = viewModel::refreshLifeProducts,
-                            onSelectProduct = viewModel::selectLifeProduct,
-                            onCreateOrder = viewModel::createLifeOrder,
-                            onVerifyOrder = viewModel::verifyLifeOrder,
-                            onCancelOrder = viewModel::cancelLifeOrder,
-                            onOpenOfficial = viewModel::openOfficialIlife,
-                            onClearNfc = viewModel::clearNfc,
-                            onLogout = viewModel::logoutLife,
+                            onBindAccount = viewModel::bindAccount,
+                            onForgetPassword = viewModel::forgetPassword,
+                            onLogout = viewModel::logout,
                         )
                     }
                     composable(Page.PROFILE.name) {
@@ -474,14 +454,12 @@ private fun MainShell(state: MainUiState, viewModel: AppViewModel, snackbarHostS
                             onToggleWeekend = viewModel::toggleWeekend,
                             onRefresh = viewModel::refresh,
                             onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
-                            onLogout = viewModel::logout,
-                            onBindAccount = viewModel::bindAccount,
-                            onForgetPassword = viewModel::forgetPassword,
                             onSaveClassTimes = viewModel::saveClassTimes,
                             onSaveWeeks = viewModel::saveWeeksInTerm,
                             onRestoreCourse = viewModel::restoreCourse,
                             onOpenAppearance = { open(Page.APPEARANCE) },
                             onOpenExams = { open(Page.EXAMS) },
+                            onOpenAccount = { open(Page.ACCOUNT) },
                         )
                     }
                 }

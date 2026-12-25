@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
+import cn.edu.zzy.timetable.BuildConfig
 import cn.edu.zzy.timetable.data.UpdateInfo
 import java.io.File
 import java.net.URL
@@ -16,7 +17,10 @@ import kotlinx.coroutines.ensureActive
 internal object UpdateInstaller {
     private const val maxBytes = 100L * 1024 * 1024
     private const val mime = "application/vnd.android.package-archive"
-    private val releasePath = Regex("/plplpl98/zhengzhi-timetable/releases/download/[^/]+/[^/]+\\.apk")
+
+    /** 只信任本仓库 Release 的 APK 直链，仓库名由构建注入，换仓库不需要改代码。 */
+    private val releasePath: Regex
+        get() = Regex("/" + Regex.escape(BuildConfig.GITHUB_REPO.trim('/')) + "/releases/download/[^/]+/[^/]+\\.apk")
 
     fun isOfficialApk(address: String): Boolean = runCatching {
         val url = URL(address)

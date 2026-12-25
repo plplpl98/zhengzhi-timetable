@@ -6,12 +6,16 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
 import android.widget.RemoteViews
 import cn.edu.zzy.timetable.MainActivity
 import cn.edu.zzy.timetable.R
 import cn.edu.zzy.timetable.data.Course
 import cn.edu.zzy.timetable.data.PreferencesRepository
+import cn.edu.zzy.timetable.data.StoredState
 import cn.edu.zzy.timetable.data.TermCalendar
+import cn.edu.zzy.timetable.data.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +26,16 @@ import java.time.format.DateTimeFormatter
 
 /** 桌面「今日课程」小组件。数据全部来自本机已缓存的课表。 */
 class TodayWidgetProvider : AppWidgetProvider() {
+
+    /** 系统发出跨天/改时间广播时，按普通更新流程刷新一次。 */
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED ->
+                update(context)
+
+            else -> super.onReceive(context, intent)
+        }
+    }
 
     override fun onUpdate(
         context: Context,
@@ -64,13 +78,52 @@ class TodayWidgetProvider : AppWidgetProvider() {
             val endSection: Int,
         )
 
+        /** 深浅两套配色：跟随应用主题设置，未设置时跟随系统。 */
+        private data class WidgetColors(
+            val background: Int,
+            val title: Int,
+            val secondary: Int,
+            val accent: Int,
+        )
+
+        private fun colorsFor(context: Context, stored: StoredState): WidgetColors {
+            val systemDark = (context.resources.configuration.uiMode and
+                Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            val dark = when (stored.themeMode) {
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+                else -> systemDark
+            }
+            return if (dark) {
+                WidgetColors(
+                    background = R.drawable.widget_bg_dark,
+                    title = Color.parseColor("#F1F3F7"),
+                    secondary = Color.parseColor("#A8B0BB"),
+                    accent = Color.parseColor("#8AB4F8"),
+                )
+            } else {
+                WidgetColors(
+                    background = R.drawable.widget_bg,
+                    title = Color.parseColor("#1A1C1E"),
+                    secondary = Color.parseColor("#5A6068"),
+                    accent = Color.parseColor("#3F6BE0"),
+                )
+            }
+        }
+
         private suspend fun buildViews(context: Context): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_today)
             val stored = PreferencesRepository(context).load()
+            val palette = colorsFor(context, stored)
             val timetable = stored.timetable
             val today = LocalDate.now()
             val dayName = "周${"一二三四五六日"[today.dayOfWeek.value - 1]}"
             val dateText = today.format(DateTimeFormatter.ofPattern("M月d日"))
+
+            views.setInt(R.id.widget_root, "setBackgroundResource", palette.background)
+            views.setTextColor(R.id.widget_title, palette.title)
+            views.setTextColor(R.id.widget_subtitle, palette.secondary)
+            views.setTextColor(R.id.widget_empty, palette.secondary)
 
             val openIntent = Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -122,6 +175,9 @@ class TodayWidgetProvider : AppWidgetProvider() {
             val shown = merged.take(6)
             shown.forEach { course ->
                 val row = RemoteViews(context.packageName, R.layout.widget_today_row)
+                row.setTextColor(R.id.widget_row_time, palette.accent)
+                row.setTextColor(R.id.widget_row_name, palette.title)
+                row.setTextColor(R.id.widget_row_room, palette.secondary)
                 row.setTextViewText(
                     R.id.widget_row_time,
                     timeText(course, stored.classTimes),
@@ -137,6 +193,9 @@ class TodayWidgetProvider : AppWidgetProvider() {
             }
             if (merged.size > shown.size) {
                 val more = RemoteViews(context.packageName, R.layout.widget_today_row)
+                more.setTextColor(R.id.widget_row_time, palette.accent)
+                more.setTextColor(R.id.widget_row_name, palette.title)
+                more.setTextColor(R.id.widget_row_room, palette.secondary)
                 more.setTextViewText(R.id.widget_row_time, "…")
                 more.setTextViewText(R.id.widget_row_name, "还有 ${merged.size - shown.size} 门课")
                 more.setTextViewText(R.id.widget_row_room, "打开 App 查看完整课表")

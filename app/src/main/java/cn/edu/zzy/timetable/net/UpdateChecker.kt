@@ -21,8 +21,8 @@ sealed interface UpdateResult {
  * 1. 自定义清单：versionCode / versionName / downloadUrl / releaseNotes / force
  * 2. GitHub Release API：tag_name / body / html_url / assets[]
  *
- * 更新清单地址在构建时通过 UPDATE_MANIFEST_URL 注入。清单必须公开可访问，
- * 私有仓库的 Release API 对匿名请求返回 404。
+ * 清单地址默认由构建脚本注入（GITHUB_REPO → GitHub Release API），打包时无需手工配置。
+ * 仓库是公开的，匿名请求即可读取最新 release；私有仓库会返回 404，此时改用自建清单。
  */
 object UpdateChecker {
 
@@ -33,14 +33,29 @@ object UpdateChecker {
         .build()
 
     suspend fun check(url: String, deviceAbi: String = deviceAbiOf()): UpdateResult {
-        if (url.isBlank()) {
-            return UpdateResult.Failed("未配置更新源，请在构建时设置 UPDATE_MANIFEST_URL")
+        val primaryUrl = url.ifBlank { manifestUrl() }
+        if (primaryUrl.isBlank()) {
+            return UpdateResult.Failed("未配置更新源")
         }
-        val primary = checkOnce(url, deviceAbi)
-        val mirror = if (primary is UpdateResult.Failed) mirrorFor(url) else null
+        val primary = checkOnce(primaryUrl, deviceAbi)
+        val mirror = if (primary is UpdateResult.Failed) mirrorFor(primaryUrl) else null
         if (mirror == null) return primary
         val fallback = checkOnce(mirror, deviceAbi)
         return if (fallback is UpdateResult.Failed) primary else fallback
+    }
+
+    /** 当前生效的清单地址：优先构建注入值，缺失时按仓库推导 Release API。 */
+    fun manifestUrl(): String {
+        val configured = BuildConfig.UPDATE_MANIFEST_URL.trim()
+        if (configured.isNotBlank()) return configured
+        return releasesApi(BuildConfig.GITHUB_REPO)
+    }
+
+    /** `owner/repo` → `https://api.github.com/repos/owner/repo/releases/latest`。 */
+    internal fun releasesApi(repo: String): String {
+        val cleaned = repo.trim().removePrefix("https://github.com/").removeSuffix(".git").trim('/')
+        if (cleaned.count { it == '/' } != 1) return ""
+        return "https://api.github.com/repos/$cleaned/releases/latest"
     }
 
     /** 主源与镜像使用同一份清单，网络受限时自动切换。 */

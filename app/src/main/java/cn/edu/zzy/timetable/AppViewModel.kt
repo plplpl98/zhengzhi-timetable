@@ -178,7 +178,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             )
 
             checkLocalTerm()
+            maybeAutoCheckUpdates(stored.lastUpdateCheckAt)
         }
+    }
+
+    /**
+     * 启动时静默检查更新：距上次检查超过 [AUTO_UPDATE_INTERVAL_MS] 才请求，
+     * 失败不打扰用户，发现新版本才弹更新对话框。
+     */
+    private fun maybeAutoCheckUpdates(lastCheckAt: Long) {
+        if (lastCheckAt > 0 && System.currentTimeMillis() - lastCheckAt < AUTO_UPDATE_INTERVAL_MS) return
+        checkForUpdates(manual = false)
     }
 
     fun navigate(tab: MainTab) {
@@ -1531,11 +1541,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun checkForUpdates(manual: Boolean = true) {
         if (_state.value.updateChecking || _state.value.updateDownloading) return
-        val url = BuildConfig.UPDATE_MANIFEST_URL
+        val url = UpdateChecker.manifestUrl()
         if (url.isBlank()) {
             if (manual) {
                 _state.value = _state.value.copy(
-                    message = UiMessage(text = "未配置更新源，请在构建时设置 UPDATE_MANIFEST_URL", isError = true),
+                    message = UiMessage(text = "当前版本未配置更新源", isError = true),
                 )
             }
             return
@@ -1650,5 +1660,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         const val OFFICIAL_ILIFE_PACKAGE = "com.cloudora.android"
+
+        /** 自动检查更新的最小间隔：6 小时。 */
+        private const val AUTO_UPDATE_INTERVAL_MS = 6L * 60 * 60 * 1000
     }
 }

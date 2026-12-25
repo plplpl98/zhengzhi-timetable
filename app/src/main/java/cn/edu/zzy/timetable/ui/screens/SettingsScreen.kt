@@ -1,11 +1,5 @@
 package cn.edu.zzy.timetable.ui.screens
 
-import androidx.compose.material.icons.outlined.Lock
-
-import android.content.ActivityNotFoundException
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,29 +21,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Login
-import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Weekend
 import androidx.compose.runtime.saveable.rememberSaveable
 import cn.edu.zzy.timetable.ui.theme.LocalTimetableDarkTheme
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,7 +53,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -74,20 +64,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.edu.zzy.timetable.BuildConfig
 import cn.edu.zzy.timetable.MainUiState
-import cn.edu.zzy.timetable.data.CalendarExport
 import cn.edu.zzy.timetable.data.Course
 import cn.edu.zzy.timetable.data.SectionTime
 import cn.edu.zzy.timetable.data.TermCalendar
@@ -99,10 +86,6 @@ import cn.edu.zzy.timetable.ui.components.HiddenCoursesDialog
 import cn.edu.zzy.timetable.ui.components.UpdateAvailablePill
 import cn.edu.zzy.timetable.ui.theme.spacing
 import cn.edu.zzy.timetable.ui.theme.timetableColorScheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -118,46 +101,21 @@ fun SettingsScreen(
     onToggleWeekend: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onCheckUpdates: () -> Unit,
-    onLogout: () -> Unit,
-    onBindAccount: () -> Unit = {},
     onSaveClassTimes: (List<SectionTime>) -> Unit = {},
     onSaveWeeks: (Int) -> Unit = {},
     onRestoreCourse: (Course) -> Unit = {},
     onOpenAppearance: () -> Unit,
     onOpenExams: () -> Unit,
-    onForgetPassword: () -> Unit,
+    onOpenAccount: () -> Unit,
 ) {
     var imageWeek by rememberSaveable { mutableStateOf<Int?>(null) }
     var showTermPicker by remember { mutableStateOf(false) }
     var pendingDownload by remember { mutableStateOf<TermOption?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
-    var showLogoutConfirm by remember { mutableStateOf(false) }
     var showClassTimes by remember { mutableStateOf(false) }
     var showWeeksPicker by remember { mutableStateOf(false) }
     var showHiddenCourses by remember { mutableStateOf(false) }
     val timetable = state.timetable
-    val context = LocalContext.current
-    val exportScope = rememberCoroutineScope()
-    val calendarPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/calendar")) { uri ->
-        if (uri != null && timetable != null) {
-            exportScope.launch {
-                val saved = withContext(Dispatchers.IO) {
-                    try {
-                        val calendar = CalendarExport.toIcs(timetable, state.classTimes)
-                        val output = context.contentResolver.openOutputStream(uri)
-                            ?: throw IOException("无法打开目标文件")
-                        output.bufferedWriter(Charsets.UTF_8).use { it.write(calendar) }
-                        true
-                    } catch (_: IOException) {
-                        false
-                    } catch (_: SecurityException) {
-                        false
-                    }
-                }
-                Toast.makeText(context, if (saved) "已导出课程日历" else "课程日历保存失败", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
 
     Column(Modifier.fillMaxSize()) {
         if (state.syncing) {
@@ -179,30 +137,28 @@ fun SettingsScreen(
             SectionLabel("学校")
             SettingsCard {
                 SettingsRow(
-                    icon = Icons.Outlined.School,
-                    title = "郑州职业技术学院",
-                    subtitle = if (state.localMode) "登录教务账号" else "重新认证教务账号",
-                    onClick = onBindAccount,
-                    enabled = !state.syncing,
-                    trailing = { Icon(Icons.AutoMirrored.Outlined.Login, null) },
+                    icon = Icons.Outlined.Security,
+                    title = "账号与安全",
+                    subtitle = when {
+                        state.localMode -> "本地模式 · 未绑定教务账号"
+                        state.passwordSaved -> "已登录 · 密码已加密保存"
+                        else -> "已登录 · 未保存密码"
+                    },
+                    onClick = onOpenAccount,
+                    trailing = { Icon(Icons.Outlined.ChevronRight, null) },
                 )
                 RowDivider()
-                if (!state.localMode) {
-                    SettingsRow(
-                        icon = Icons.Outlined.Lock,
-                        title = "教务密码",
-                        subtitle = if (state.passwordSaved) "已加密保存，仅用于自动登录" else "未保存，重新认证时可选择保存",
-                        enabled = !state.syncing,
-                        onClick = if (state.passwordSaved) onForgetPassword else onBindAccount,
-                        trailing = { Text(if (state.passwordSaved) "删除密码" else "设置", color = MaterialTheme.colorScheme.primary) },
-                    )
-                    RowDivider()
-                }
                 SettingsRow(
-                    icon = Icons.Outlined.EventNote,
+                    icon = Icons.AutoMirrored.Outlined.EventNote,
                     title = "考试安排",
                     subtitle = "本学期 ${state.exams.size} 场考试",
                     onClick = onOpenExams,
+                )
+                RowDivider()
+                SettingsRow(
+                    icon = Icons.Outlined.School,
+                    title = "郑州职业技术学院",
+                    subtitle = "教务系统 jw.zzy.edu.cn",
                 )
             }
             SectionLabel("学期设置")
@@ -299,7 +255,7 @@ fun SettingsScreen(
                         state.syncing -> "正在同步…"
                         else -> "上次同步：${formatSyncTime(timetable?.updatedAt ?: 0L)}"
                     },
-                    onClick = if (state.localMode) onBindAccount else onRefresh,
+                    onClick = if (state.localMode) onOpenAccount else onRefresh,
                     enabled = !state.syncing,
                     trailing = {
                         if (state.syncing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -313,23 +269,6 @@ fun SettingsScreen(
                     subtitle = if (timetable != null) "第 ${state.selectedWeek} 周 · 高清 PNG" else "同步或添加课程后可导出",
                     onClick = { imageWeek = state.selectedWeek },
                     enabled = timetable != null,
-                )
-                RowDivider()
-                val canExport = !timetable?.courses.isNullOrEmpty()
-                SettingsRow(
-                    icon = Icons.Outlined.Download,
-                    title = "导出课程日历",
-                    subtitle = if (canExport) "保存为 .ics 文件，可导入系统日历" else "同步或添加课程后可导出",
-                    onClick = if (canExport) {
-                        {
-                            try {
-                                calendarPicker.launch("郑职课表.ics")
-                            } catch (_: ActivityNotFoundException) {
-                                Toast.makeText(context, "系统文件选择器不可用", Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    } else null,
-                    enabled = canExport,
                 )
             }
             SectionLabel("主题与外观")
@@ -347,11 +286,7 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = Icons.Outlined.Info,
                     title = "当前版本",
-                    subtitle = if (BuildConfig.UPDATE_MANIFEST_URL.isBlank()) {
-                        "v${BuildConfig.VERSION_NAME} · 更新源未配置"
-                    } else {
-                        "v${BuildConfig.VERSION_NAME} · 支持检查更新"
-                    },
+                    subtitle = "v${BuildConfig.VERSION_NAME}",
                     trailing = {
                         if (state.updateAvailable != null) UpdateAvailablePill()
                     },
@@ -360,7 +295,6 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = Icons.Outlined.SystemUpdate,
                     title = "检查更新",
-                    subtitle = "检查新版本，应用内下载后由系统确认安装",
                     onClick = if (!state.updateChecking) onCheckUpdates else null,
                     enabled = !state.updateChecking,
                     trailing = {
@@ -380,23 +314,6 @@ fun SettingsScreen(
                 )
             }
 
-            Spacer(Modifier.height(4.dp))
-            OutlinedButton(
-                onClick = { showLogoutConfirm = true },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error,
-                ),
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Outlined.Logout,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(7.dp))
-                Text(if (state.localMode) "清除课表数据" else "退出登录并清除数据")
-            }
             Text(
                 text = "非学校官方应用",
                 style = MaterialTheme.typography.labelSmall,
@@ -481,34 +398,6 @@ fun SettingsScreen(
     }
 
 
-    if (showLogoutConfirm) {
-        AlertDialog(
-            onDismissRequest = { showLogoutConfirm = false },
-            title = { Text(if (state.localMode) "清除课表数据？" else "退出登录？") },
-            text = {
-                Text(
-                    if (state.localMode) {
-                        "将删除已保存的全部课表与手动课程，且无法恢复。"
-                    } else {
-                        "将删除已保存的账号、密码、会话和课表缓存，且无法恢复。"
-                    },
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showLogoutConfirm = false
-                        onLogout()
-                    },
-                ) {
-                    Text("退出并清除", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLogoutConfirm = false }) { Text("取消") }
-            },
-        )
-    }
 }
 
 @Composable
@@ -588,7 +477,7 @@ private fun SettingsCard(content: @Composable () -> Unit) {
 private fun SettingsRow(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String = "",
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -612,13 +501,15 @@ private fun SettingsRow(
                 color = if (enabled) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
             )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                    alpha = if (enabled) 1f else 0.65f,
-                ),
-            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                        alpha = if (enabled) 1f else 0.65f,
+                    ),
+                )
+            }
         }
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))
